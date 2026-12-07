@@ -37,15 +37,15 @@ export function configPath(env: NodeJS.ProcessEnv = process.env): string {
 export async function loadConfig(
   path: string,
 ): Promise<CompanionConfig | null> {
-  let text: string;
   try {
-    text = await readFile(path, 'utf8');
+    const text = await readFile(path, 'utf8');
+    // A missing, unreadable or malformed file all mean the same thing: this
+    // machine is not paired.
+    const parsed = configSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
-
-  const parsed = configSchema.safeParse(JSON.parse(text));
-  return parsed.success ? parsed.data : null;
 }
 
 export async function saveConfig(

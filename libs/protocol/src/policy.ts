@@ -48,6 +48,8 @@ export function isToolAllowed(
   name: string,
   policy: ToolPolicy = defaultToolPolicy,
 ): boolean {
+  // Mirrors the 1..128 bound the frame schema gives every tool name, so an
+  // absurd name is refused before it reaches either list.
   if (name.length === 0 || name.length > 128) return false;
   if (policy.deny.includes(name)) return false;
   return policy.allow.includes(name);

@@ -14,6 +14,11 @@ export const pairingCodeSchema = z
   .string()
   .regex(PAIRING_CODE_PATTERN, 'expected a pairing code such as ABCD-EFGH');
 
+/** Renders the eight safe characters as the canonical `XXXX-XXXX` form. */
+function formatPairingCode(compact: string): string {
+  return `${compact.slice(0, 4)}-${compact.slice(4)}`;
+}
+
 /**
  * Accepts what a person actually types: lowercase, missing dash, spaces.
  * Returns the canonical `XXXX-XXXX` form, or null when it cannot be a code.
@@ -26,7 +31,7 @@ export function normalizePairingCode(input: string): string | null {
     if (!PAIRING_CODE_ALPHABET.includes(character)) return null;
   }
 
-  return `${compact.slice(0, 4)}-${compact.slice(4)}`;
+  return formatPairingCode(compact);
 }
 
 /**
@@ -41,16 +46,14 @@ export function generatePairingCode(
     throw new Error('not enough random bytes for a pairing code');
   }
 
-  let code = '';
-  for (let index = 0; index < PAIRING_CODE_LENGTH; index += 1) {
-    const byte = bytes[index];
-    if (byte === undefined)
-      throw new Error('not enough random bytes for a pairing code');
-    // The alphabet length divides 256 evenly enough for a short-lived code.
-    code += PAIRING_CODE_ALPHABET.charAt(byte % PAIRING_CODE_ALPHABET.length);
-  }
+  // 32 characters divide 256 exactly, so `% 32` keeps every character equally
+  // likely instead of biasing the ones early in the alphabet.
+  const characters = Array.from(
+    bytes.subarray(0, PAIRING_CODE_LENGTH),
+    (byte) => PAIRING_CODE_ALPHABET.charAt(byte % PAIRING_CODE_ALPHABET.length),
+  );
 
-  return `${code.slice(0, 4)}-${code.slice(4)}`;
+  return formatPairingCode(characters.join(''));
 }
 
 export const tokenPayloadSchema = z.object({

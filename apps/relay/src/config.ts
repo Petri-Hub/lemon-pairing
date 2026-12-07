@@ -1,3 +1,6 @@
+import { PAIRING_CODE_TTL_MS } from '@lemon-pairing/protocol';
+import { DEFAULT_MAX_COMPANIONS_PER_THREAD } from './connections';
+
 export interface RelayConfig {
   readonly port: number;
   readonly signingKey: string;
@@ -54,7 +57,7 @@ export function loadConfig(
     signingKey,
     relayToken,
     allowedUsers,
-    codeTtlMs: 5 * 60 * 1000,
-    maxCompanionsPerThread: 8,
+    codeTtlMs: PAIRING_CODE_TTL_MS,
+    maxCompanionsPerThread: DEFAULT_MAX_COMPANIONS_PER_THREAD,
   };
 }

@@ -13,8 +13,9 @@ const LIST_CONNECTIONS = 'list_connections';
  * The relay's own MCP server. Slice 1 exposes only the connection list; the
  * pass-through tools arrive in slice 2, once the companion pipe is wired.
  *
- * One server instance with no session id keeps `initialize` state across
- * requests, which a single Hermes client needs.
+ * One server instance with a session id generator keeps `initialize` state
+ * across requests, which a single Hermes client needs. The SDK refuses to
+ * reuse a stateless transport, so the transport stays stateful on purpose.
  */
 export function createMcpHandler(connections: Connections): {
   handle: (request: Request) => Promise<Response>;

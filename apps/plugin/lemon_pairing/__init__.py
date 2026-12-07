@@ -14,6 +14,8 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+# Must match the companion's LEMON_PAIRING_PAGE_PORT default: this link points
+# at the page the companion serves on the person's own computer.
 PAGE_PORT = 2938
 STUDIO_TOOL_PREFIX = "mcp__studio__"
 
@@ -27,8 +29,7 @@ def build_reply(code: str, expires_minutes: int = 5) -> str:
     return (
         "Open this on the computer running Roblox Studio:\n"
         f"{build_link(code)}\n\n"
-        "Paste the code and press Allow. It works once and expires in "
-        f"{expires_minutes} minutes."
+        f"Paste the code and press Allow. It works once and expires in {expires_minutes} minutes."
     )
 
 
@@ -40,13 +41,34 @@ def request_code(
     token: str | None = None,
     timeout: float = 10.0,
 ) -> str:
+    """Ask the relay for a one-time code bound to the thread and user."""
+    relay_url, relay_token = _relay_settings(url, token)
+    body = _post_pairing_request(
+        relay_url, relay_token, thread_id=thread_id, user_id=user_id, timeout=timeout
+    )
+    return _pairing_code(body)
+
+
+def _relay_settings(url: str | None, token: str | None) -> tuple[str, str]:
     relay_url = (url or os.environ.get("LEMON_PAIRING_RELAY_URL", "")).rstrip("/")
-    relay_token = token or os.environ.get("LEMON_PAIRING_RELAY_TOKEN", "")
     if not relay_url:
         raise RuntimeError("LEMON_PAIRING_RELAY_URL is not set")
+
+    relay_token = token or os.environ.get("LEMON_PAIRING_RELAY_TOKEN", "")
     if not relay_token:
         raise RuntimeError("LEMON_PAIRING_RELAY_TOKEN is not set")
 
+    return relay_url, relay_token
+
+
+def _post_pairing_request(
+    relay_url: str,
+    relay_token: str,
+    *,
+    thread_id: str,
+    user_id: str,
+    timeout: float,
+) -> Any:
     payload = json.dumps({"threadId": thread_id, "userId": user_id}).encode("utf-8")
     request = urllib.request.Request(
         f"{relay_url}/pair/codes",
@@ -60,12 +82,14 @@ def request_code(
 
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = json.loads(response.read().decode("utf-8"))
+            return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"the relay refused the pairing request ({error.code})") from error
     except urllib.error.URLError as error:
         raise RuntimeError("could not reach the relay") from error
 
+
+def _pairing_code(body: Any) -> str:
     code = body.get("code")
     if not isinstance(code, str) or not code:
         raise RuntimeError("the relay returned no pairing code")

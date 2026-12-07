@@ -28,9 +28,19 @@ export function relaySocketUrl(relayUrl: string): string {
 export function connectRelay(options: RelayClientOptions): {
   close: () => void;
 } {
+  // Bun's WebSocket takes fetch-style options, including the Authorization
+  // header; the DOM typings only describe the protocols argument.
   const socket = new WebSocket(relaySocketUrl(options.relayUrl), {
     headers: { Authorization: `Bearer ${options.token}` },
   } as unknown as string[]);
+
+  // `error` is usually followed by `close`, so report the first reason once.
+  let closeReported = false;
+  const reportClose = (reason: string): void => {
+    if (closeReported) return;
+    closeReported = true;
+    options.onClose(reason);
+  };
 
   const hello: CompanionFrame = {
     type: 'hello',
@@ -53,13 +63,13 @@ export function connectRelay(options: RelayClientOptions): {
   });
 
   socket.addEventListener('close', (event) => {
-    options.onClose(
+    reportClose(
       event.reason.length > 0 ? event.reason : 'relay closed the connection',
     );
   });
 
   socket.addEventListener('error', () => {
-    options.onClose('could not reach the relay');
+    reportClose('could not reach the relay');
   });
 
   return {

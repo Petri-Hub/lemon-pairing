@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   parseCompanionFrame,
   PROTOCOL_VERSION,
+  type CompanionFrame,
   type RelayFrame,
   type TokenPayload,
 } from '@lemon-pairing/protocol';
@@ -31,17 +32,25 @@ function send(ws: Bun.ServerWebSocket<WebSocketData>, frame: RelayFrame): void {
   ws.send(JSON.stringify(frame));
 }
 
+function sendError(
+  ws: Bun.ServerWebSocket<WebSocketData>,
+  message: string,
+  requestId?: string,
+): void {
+  send(
+    ws,
+    requestId === undefined
+      ? { type: 'error', message }
+      : { type: 'error', requestId, message },
+  );
+}
+
 function registerCompanion(
   ws: Bun.ServerWebSocket<WebSocketData>,
-  hello: {
-    companionId: string;
-    label: string;
-    platform: string;
-    tools: readonly string[];
-  },
+  hello: Extract<CompanionFrame, { type: 'hello' }>,
 ): void {
   if (ws.data.connectionId !== undefined) {
-    send(ws, { type: 'error', message: 'connection is already registered' });
+    sendError(ws, 'connection is already registered');
     return;
   }
 
@@ -53,7 +62,7 @@ function registerCompanion(
     threadId: ws.data.companion.threadId,
     userId: ws.data.companion.userId,
     platform: hello.platform,
-    tools: hello.tools,
+    tools: hello.studio.tools,
     connectedAt: Date.now(),
     send: (frame) => {
       send(ws, frame);
@@ -64,10 +73,7 @@ function registerCompanion(
   };
 
   if (!connections.add(companion)) {
-    send(ws, {
-      type: 'error',
-      message: 'this thread already has the maximum number of companions',
-    });
+    sendError(ws, 'this thread already has the maximum number of companions');
     ws.close();
     return;
   }
@@ -113,18 +119,13 @@ const server = Bun.serve<WebSocketData>({
         typeof raw === 'string' ? raw : Buffer.from(raw).toString('utf8');
       const frame = parseCompanionFrame(text);
       if (frame === null) {
-        send(ws, { type: 'error', message: 'invalid frame' });
+        sendError(ws, 'invalid frame');
         return;
       }
 
       switch (frame.type) {
         case 'hello':
-          registerCompanion(ws, {
-            companionId: frame.companionId,
-            label: frame.label,
-            platform: frame.platform,
-            tools: frame.studio.tools,
-          });
+          registerCompanion(ws, frame);
           break;
         case 'ping':
           send(ws, { type: 'pong' });
@@ -132,11 +133,11 @@ const server = Bun.serve<WebSocketData>({
         case 'mcp':
           // Slice 2 turns this into the pass-through pipe. Until then, answer so
           // a caller does not hang waiting for a response that never comes.
-          send(ws, {
-            type: 'error',
-            requestId: frame.requestId,
-            message: 'tool pass-through is not implemented yet',
-          });
+          sendError(
+            ws,
+            'tool pass-through is not implemented yet',
+            frame.requestId,
+          );
           break;
       }
     },

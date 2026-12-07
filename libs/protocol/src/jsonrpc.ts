@@ -31,6 +31,10 @@ export type JsonRpcRequest = z.infer<typeof jsonRpcRequestSchema>;
 export type JsonRpcResponse = z.infer<typeof jsonRpcResponseSchema>;
 export type JsonRpcMessage = z.infer<typeof jsonRpcMessageSchema>;
 
+/**
+ * Requests are the only message that carries `method`. The schemas are loose,
+ * so that key survives parsing and this structural check still sees it.
+ */
 export function isJsonRpcRequest(
   message: JsonRpcMessage,
 ): message is JsonRpcRequest {

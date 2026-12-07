@@ -55,6 +55,7 @@ export function tokenMatches(
 }
 
 async function readJson(request: Request): Promise<unknown> {
+  // The declared length can lie, so the body is measured again below.
   const declared = request.headers.get('content-length');
   if (declared !== null && Number.parseInt(declared, 10) > MAX_BODY_BYTES)
     return undefined;
@@ -122,14 +123,13 @@ export function createHttpHandler(runtime: RelayRuntime): HttpHandler {
 
       const parsed = pairRequestSchema.safeParse(await readJson(request));
       if (!parsed.success) return json(400, { error: 'invalid request' });
-      if (!runtime.config.allowedUsers.includes(parsed.data.userId)) {
+
+      const { threadId, userId } = parsed.data;
+      if (!runtime.config.allowedUsers.includes(userId)) {
         return json(403, { error: 'user is not allowed to pair' });
       }
 
-      const pending = runtime.codes.issue(
-        parsed.data.threadId,
-        parsed.data.userId,
-      );
+      const pending = runtime.codes.issue(threadId, userId);
       return json(200, { code: pending.code, expiresAt: pending.expiresAt });
     }
 
@@ -142,7 +142,8 @@ export function createHttpHandler(runtime: RelayRuntime): HttpHandler {
       const parsed = claimRequestSchema.safeParse(await readJson(request));
       if (!parsed.success) return json(400, { error: 'invalid request' });
 
-      const normalized = normalizePairingCode(parsed.data.code);
+      const { code, label, companionId: requestedId } = parsed.data;
+      const normalized = normalizePairingCode(code);
       if (normalized === null)
         return json(400, { error: 'invalid pairing code' });
 
@@ -153,14 +154,14 @@ export function createHttpHandler(runtime: RelayRuntime): HttpHandler {
         return json(403, { error: 'user is not allowed to pair' });
       }
 
-      const companionId = parsed.data.companionId ?? randomUUID();
+      const companionId = requestedId ?? randomUUID();
       const token = signToken(
         {
           v: 1,
           companionId,
           threadId: pending.threadId,
           userId: pending.userId,
-          label: parsed.data.label,
+          label,
           iat: Date.now(),
         },
         runtime.config.signingKey,
@@ -177,5 +178,3 @@ export function createHttpHandler(runtime: RelayRuntime): HttpHandler {
     return json(404, { error: 'not found' });
   };
 }
-
-export { json as jsonResponse };

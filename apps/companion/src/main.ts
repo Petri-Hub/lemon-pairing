@@ -10,15 +10,25 @@ import { startPairingServer } from './local-server';
 import { connectRelay } from './relay-client';
 import { startStudioMcp } from './studio-mcp';
 
-const PAGE_PORT = Number.parseInt(
-  process.env.LEMON_PAIRING_PAGE_PORT ?? '2938',
-  10,
-);
+const DEFAULT_PAGE_PORT = 2938;
+const RECONNECT_DELAY_MS = 5000;
+const PLATFORM = `${process.platform}-${process.arch}`;
 const RELAY_URL = (process.env.LEMON_PAIRING_RELAY_URL ?? '').trim();
 const LABEL = (
   process.env.LEMON_PAIRING_STUDIO_LABEL ?? 'Roblox Studio'
 ).trim();
 const PATH = configPath();
+
+function pagePort(): number {
+  const raw = process.env.LEMON_PAIRING_PAGE_PORT?.trim();
+  if (raw === undefined || raw.length === 0) return DEFAULT_PAGE_PORT;
+
+  const port = Number.parseInt(raw, 10);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error('LEMON_PAIRING_PAGE_PORT must be a TCP port');
+  }
+  return port;
+}
 
 function studioCommand(): string[] | null {
   const value = process.env.LEMON_PAIRING_STUDIO_MCP?.trim();
@@ -39,9 +49,10 @@ async function pair(): Promise<CompanionConfig> {
     const companionId = randomUUID();
 
     const server = startPairingServer({
-      port: PAGE_PORT,
+      port: pagePort(),
       relayUrl: RELAY_URL,
       label: LABEL,
+      platform: PLATFORM,
       companionId,
       async onPaired(result) {
         const config: CompanionConfig = {
@@ -100,11 +111,9 @@ async function runConnection(
       token: config.token,
       companionId: config.companionId,
       label: config.label,
-      platform: `${process.platform}-${process.arch}`,
+      platform: PLATFORM,
       tools,
-      onFrame: (frame) => {
-        handleRelayFrame(frame);
-      },
+      onFrame: handleRelayFrame,
       onClose: (reason) => {
         console.warn(`relay connection closed: ${reason}`);
         resolve();
@@ -158,7 +167,7 @@ async function main(): Promise<void> {
 
   for (;;) {
     await runConnection(config, tools);
-    await delay(5000);
+    await delay(RECONNECT_DELAY_MS);
   }
 }
 

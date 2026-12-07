@@ -5,55 +5,34 @@
  */
 import { createInterface } from 'node:readline';
 
-const PROTOCOL_VERSION = '2025-06-18';
+/** MCP's own protocol version; unrelated to the pairing PROTOCOL_VERSION. */
+const MCP_PROTOCOL_VERSION = '2025-06-18';
 const LARGE_REPLY_BYTES = 3 * 1024 * 1024;
 
+function tool(name: string, description: string) {
+  return { name, description, inputSchema: {} };
+}
+
 const TOOLS = [
-  {
-    name: 'list_roblox_studios',
-    description: 'List connected studios',
-    inputSchema: {},
-  },
-  {
-    name: 'get_studio_state',
-    description: 'Read the studio state',
-    inputSchema: {},
-  },
-  {
-    name: 'start_stop_play',
-    description: 'Start or stop play',
-    inputSchema: {},
-  },
-  {
-    name: 'screen_capture',
-    description: 'Capture the viewport',
-    inputSchema: {},
-  },
-  {
-    name: 'get_console_output',
-    description: 'Read the console',
-    inputSchema: {},
-  },
-  {
-    name: 'execute_luau',
-    description: 'Run a read-only snippet',
-    inputSchema: {},
-  },
-  {
-    name: 'open_cloud_invoke',
-    description: 'Dangerous cloud operation',
-    inputSchema: {},
-  },
+  tool('list_roblox_studios', 'List connected studios'),
+  tool('get_studio_state', 'Read the studio state'),
+  tool('start_stop_play', 'Start or stop play'),
+  tool('screen_capture', 'Capture the viewport'),
+  tool('get_console_output', 'Read the console'),
+  tool('execute_luau', 'Run a read-only snippet'),
+  tool('open_cloud_invoke', 'Dangerous cloud operation'),
 ];
 
+function writeMessage(message: unknown): void {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+}
+
 function reply(id: unknown, result: unknown): void {
-  process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
+  writeMessage({ jsonrpc: '2.0', id, result });
 }
 
 function fail(id: unknown, code: number, message: string): void {
-  process.stdout.write(
-    `${JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } })}\n`,
-  );
+  writeMessage({ jsonrpc: '2.0', id, error: { code, message } });
 }
 
 function callTool(name: string, args: Record<string, unknown>): unknown {
@@ -97,10 +76,19 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
   }
 }
 
-interface Incoming {
+interface IncomingMessage {
   id?: unknown;
   method?: string;
   params?: { name?: unknown; arguments?: unknown };
+}
+
+/** MCP clients may omit `arguments`; only an object can be forwarded. */
+function toolArguments(
+  params: IncomingMessage['params'],
+): Record<string, unknown> {
+  const args = params?.arguments;
+  if (args === null || typeof args !== 'object') return {};
+  return args as Record<string, unknown>;
 }
 
 const lines = createInterface({ input: process.stdin });
@@ -108,9 +96,9 @@ const lines = createInterface({ input: process.stdin });
 lines.on('line', (line) => {
   if (line.trim().length === 0) return;
 
-  let message: Incoming;
+  let message: IncomingMessage;
   try {
-    message = JSON.parse(line) as Incoming;
+    message = JSON.parse(line) as IncomingMessage;
   } catch {
     return;
   }
@@ -121,7 +109,7 @@ lines.on('line', (line) => {
   switch (message.method) {
     case 'initialize':
       reply(message.id, {
-        protocolVersion: PROTOCOL_VERSION,
+        protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: { name: 'fake-studio-mcp', version: '0.1.0' },
       });
@@ -136,12 +124,7 @@ lines.on('line', (line) => {
         fail(message.id, -32602, `unknown tool: ${name}`);
         break;
       }
-      const args =
-        message.params?.arguments !== null &&
-        typeof message.params?.arguments === 'object'
-          ? (message.params.arguments as Record<string, unknown>)
-          : {};
-      reply(message.id, callTool(name, args));
+      reply(message.id, callTool(name, toolArguments(message.params)));
       break;
     }
     default:

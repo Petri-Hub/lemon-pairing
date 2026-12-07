@@ -5,7 +5,10 @@ import {
 } from '@lemon-pairing/protocol';
 
 const REQUEST_TIMEOUT_MS = 30_000;
-const PROTOCOL_VERSION = '2025-06-18';
+/** Keep only the newest stderr output for the exit error. */
+const STDERR_TAIL_MAX_CHARS = 2000;
+/** The MCP revision, unrelated to the pairing protocol version. */
+const MCP_PROTOCOL_VERSION = '2025-06-18';
 
 interface PendingRequest {
   readonly resolve: (response: JsonRpcResponse) => void;
@@ -46,7 +49,7 @@ export function startStudioMcp(command: readonly string[]): StudioMcpClient {
 
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => {
-    stderrTail = `${stderrTail}${chunk}`.slice(-2000);
+    stderrTail = `${stderrTail}${chunk}`.slice(-STDERR_TAIL_MAX_CHARS);
   });
 
   child.stdout.setEncoding('utf8');
@@ -127,7 +130,7 @@ export function startStudioMcp(command: readonly string[]): StudioMcpClient {
   function ensureReady(): Promise<void> {
     ready ??= (async () => {
       await request('initialize', {
-        protocolVersion: PROTOCOL_VERSION,
+        protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {},
         clientInfo: { name: 'lemon-pairing-companion', version: '0.1.0' },
       });

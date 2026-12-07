@@ -3,6 +3,8 @@ import { pairingPage } from './page';
 import { isJsonContentType, isLoopbackHost, isSameOrigin } from './guards';
 
 const MAX_PAIR_BODY_BYTES = 1024;
+/** Long enough for the page to paint its success state before the port vanishes. */
+const CLOSE_AFTER_PAIRING_MS = 500;
 const NO_STORE = { 'cache-control': 'no-store' } as const;
 
 export interface PairedResult {
@@ -15,9 +17,14 @@ export interface PairingServerOptions {
   readonly port: number;
   readonly relayUrl: string;
   readonly label: string;
+  readonly platform: string;
   readonly companionId: string;
   readonly onPaired: (result: PairedResult) => Promise<void> | void;
 }
+
+type ClaimOutcome =
+  | { readonly ok: true; readonly paired: PairedResult }
+  | { readonly ok: false; readonly error: string };
 
 function securityHeaders(): Record<string, string> {
   return {
@@ -43,7 +50,7 @@ function json(status: number, body: unknown): Response {
 async function claim(
   options: PairingServerOptions,
   code: string,
-): Promise<PairedResult | { error: string }> {
+): Promise<ClaimOutcome> {
   let response: Response;
   try {
     response = await fetch(
@@ -54,17 +61,18 @@ async function claim(
         body: JSON.stringify({
           code,
           label: options.label,
-          platform: `${process.platform}-${process.arch}`,
+          platform: options.platform,
           companionId: options.companionId,
         }),
       },
     );
   } catch {
-    return { error: 'could not reach the relay' };
+    return { ok: false, error: 'could not reach the relay' };
   }
 
   if (!response.ok) {
     return {
+      ok: false,
       error:
         response.status === 404
           ? 'that code is wrong or expired'
@@ -78,13 +86,16 @@ async function claim(
     typeof body.companionId !== 'string' ||
     typeof body.threadId !== 'string'
   ) {
-    return { error: 'the relay answered with something unexpected' };
+    return { ok: false, error: 'the relay answered with something unexpected' };
   }
 
   return {
-    token: body.token,
-    companionId: body.companionId,
-    threadId: body.threadId,
+    ok: true,
+    paired: {
+      token: body.token,
+      companionId: body.companionId,
+      threadId: body.threadId,
+    },
   };
 }
 
@@ -153,15 +164,19 @@ export function startPairingServer(options: PairingServerOptions): {
       if (code === null) return json(400, { error: 'invalid pairing code' });
 
       const result = await claim(options, code);
-      if ('error' in result) return json(404, { error: result.error });
+      // A refused claim is always 404 to the page, whatever the relay said.
+      if (!result.ok) return json(404, { error: result.error });
 
-      await options.onPaired(result);
+      await options.onPaired(result.paired);
 
       // Let the page show its success state before the port goes away.
-      const response = json(200, { paired: true, threadId: result.threadId });
+      const response = json(200, {
+        paired: true,
+        threadId: result.paired.threadId,
+      });
       setTimeout(() => {
         close();
-      }, 500);
+      }, CLOSE_AFTER_PAIRING_MS);
       return response;
     },
   });

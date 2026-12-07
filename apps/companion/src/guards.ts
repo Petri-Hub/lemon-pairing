@@ -5,15 +5,17 @@
  * The relay URL is built into the running companion and never read from the
  * link that opened the page.
  */
+
+/** The only two Host values the page may be served under. */
+function loopbackHosts(port: number): readonly string[] {
+  return [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
+}
+
 export function isLoopbackHost(
   hostHeader: string | null,
   port: number,
 ): boolean {
-  if (hostHeader === null) return false;
-  return (
-    hostHeader === `127.0.0.1:${String(port)}` ||
-    hostHeader === `localhost:${String(port)}`
-  );
+  return hostHeader !== null && loopbackHosts(port).includes(hostHeader);
 }
 
 export function isSameOrigin(
@@ -21,10 +23,8 @@ export function isSameOrigin(
   port: number,
 ): boolean {
   if (originHeader === null) return false;
-  return (
-    originHeader === `http://127.0.0.1:${String(port)}` ||
-    originHeader === `http://localhost:${String(port)}`
-  );
+  const allowedOrigins = loopbackHosts(port).map((host) => `http://${host}`);
+  return allowedOrigins.includes(originHeader);
 }
 
 export function isJsonContentType(contentType: string | null): boolean {

@@ -16,11 +16,13 @@ export interface RegisteredCompanion extends ConnectionSink {
   readonly connectedAt: number;
 }
 
+export const DEFAULT_MAX_COMPANIONS_PER_THREAD = 8;
+
 export class Connections {
   readonly #byId = new Map<string, RegisteredCompanion>();
   readonly #maxPerThread: number;
 
-  constructor(maxPerThread = 8) {
+  constructor(maxPerThread = DEFAULT_MAX_COMPANIONS_PER_THREAD) {
     this.#maxPerThread = maxPerThread;
   }
 

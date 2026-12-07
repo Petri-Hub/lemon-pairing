@@ -50,7 +50,11 @@ export const relayFrameSchema = z.discriminatedUnion('type', [
 export type CompanionFrame = z.infer<typeof companionFrameSchema>;
 export type RelayFrame = z.infer<typeof relayFrameSchema>;
 
-export function parseCompanionFrame(value: string): CompanionFrame | null {
+/**
+ * Size is checked before parsing so a hostile peer cannot make us allocate a
+ * large JSON tree; any failure is a dropped frame, never a default.
+ */
+function parseFrame<T>(schema: z.ZodType<T>, value: string): T | null {
   if (Buffer.byteLength(value, 'utf8') > MAX_FRAME_BYTES) return null;
 
   let decoded: unknown;
@@ -60,20 +64,14 @@ export function parseCompanionFrame(value: string): CompanionFrame | null {
     return null;
   }
 
-  const parsed = companionFrameSchema.safeParse(decoded);
+  const parsed = schema.safeParse(decoded);
   return parsed.success ? parsed.data : null;
 }
 
+export function parseCompanionFrame(value: string): CompanionFrame | null {
+  return parseFrame(companionFrameSchema, value);
+}
+
 export function parseRelayFrame(value: string): RelayFrame | null {
-  if (Buffer.byteLength(value, 'utf8') > MAX_FRAME_BYTES) return null;
-
-  let decoded: unknown;
-  try {
-    decoded = JSON.parse(value);
-  } catch {
-    return null;
-  }
-
-  const parsed = relayFrameSchema.safeParse(decoded);
-  return parsed.success ? parsed.data : null;
+  return parseFrame(relayFrameSchema, value);
 }
