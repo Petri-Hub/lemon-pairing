@@ -6,3 +6,6 @@ node_modules
 apps/plugin/.venv
 apps/plugin/uv.lock
 pnpm-lock.yaml
+
+# diagrams are hand-written SVG
+*.svg
