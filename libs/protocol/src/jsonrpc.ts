@@ -1,0 +1,38 @@
+import { z } from 'zod';
+
+const idSchema = z.union([z.string(), z.number(), z.null()]);
+
+export const jsonRpcRequestSchema = z.looseObject({
+  jsonrpc: z.literal('2.0'),
+  id: idSchema.optional(),
+  method: z.string().min(1).max(256),
+  params: z.unknown().optional(),
+});
+
+export const jsonRpcErrorSchema = z.looseObject({
+  code: z.number().int(),
+  message: z.string(),
+  data: z.unknown().optional(),
+});
+
+export const jsonRpcResponseSchema = z.looseObject({
+  jsonrpc: z.literal('2.0'),
+  id: idSchema,
+  result: z.unknown().optional(),
+  error: jsonRpcErrorSchema.optional(),
+});
+
+export const jsonRpcMessageSchema = z.union([
+  jsonRpcResponseSchema,
+  jsonRpcRequestSchema,
+]);
+
+export type JsonRpcRequest = z.infer<typeof jsonRpcRequestSchema>;
+export type JsonRpcResponse = z.infer<typeof jsonRpcResponseSchema>;
+export type JsonRpcMessage = z.infer<typeof jsonRpcMessageSchema>;
+
+export function isJsonRpcRequest(
+  message: JsonRpcMessage,
+): message is JsonRpcRequest {
+  return 'method' in message;
+}

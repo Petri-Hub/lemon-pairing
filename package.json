@@ -1,20 +1,29 @@
 {
-  "name": "@org/source",
-  "version": "0.0.0",
-  "license": "MIT",
-  "scripts": {},
+  "name": "lemon-pairing",
+  "version": "0.1.0",
   "private": true,
-  "dependencies": {},
+  "license": "MIT",
+  "description": "Pair the Lemon agent with remote Roblox Studio instances.",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "make check",
+    "relay:dev": "nx run relay:dev",
+    "companion:dev": "nx run companion:dev"
+  },
   "devDependencies": {
-    "@nx/js": "24.1.0",
-    "@swc-node/register": "1.11.1",
-    "@swc/core": "1.15.8",
-    "@swc/helpers": "0.5.18",
+    "@eslint/js": "^10.0.1",
+    "@types/bun": "^1.4.5",
     "@types/node": "^24.0.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
     "nx": "24.1.0",
     "prettier": "^3.8.1",
-    "tslib": "^2.3.0",
-    "typescript": "~6.0.3"
-  },
-  "packageManager": "pnpm@12.21.0"
+    "typescript": "~6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "^5.1.2"
+  }
 }

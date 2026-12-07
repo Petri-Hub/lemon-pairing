@@ -1,6 +1,8 @@
-# Add files here to ignore them from prettier formatting
-/dist
-/coverage
-/.nx/cache
-/.nx/workspace-data
-.nx/self-healing
+dist
+tmp
+coverage
+node_modules
+.nx
+apps/plugin/.venv
+apps/plugin/uv.lock
+pnpm-lock.yaml

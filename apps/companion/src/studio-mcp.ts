@@ -1,0 +1,174 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import {
+  jsonRpcMessageSchema,
+  type JsonRpcResponse,
+} from '@lemon-pairing/protocol';
+
+const REQUEST_TIMEOUT_MS = 30_000;
+const PROTOCOL_VERSION = '2025-06-18';
+
+interface PendingRequest {
+  readonly resolve: (response: JsonRpcResponse) => void;
+  readonly reject: (error: Error) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+export interface StudioMcpClient {
+  listTools(): Promise<string[]>;
+  callTool(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<JsonRpcResponse>;
+  close(): void;
+}
+
+/**
+ * The companion never speaks Roblox. It spawns the Studio MCP process the user
+ * already trusts and moves JSON-RPC between it and the relay, so new Studio MCP
+ * tools need no companion change, only an allowlist entry.
+ */
+export function startStudioMcp(command: readonly string[]): StudioMcpClient {
+  const [bin, ...args] = command;
+  if (bin === undefined || bin.length === 0) {
+    throw new Error('the Studio MCP command is empty');
+  }
+
+  const child: ChildProcessWithoutNullStreams = spawn(bin, args, {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: process.env,
+  });
+
+  const pending = new Map<number, PendingRequest>();
+  let nextId = 1;
+  let buffer = '';
+  let ready: Promise<void> | null = null;
+  let stderrTail = '';
+
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk: string) => {
+    stderrTail = `${stderrTail}${chunk}`.slice(-2000);
+  });
+
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    buffer += chunk;
+    let newline = buffer.indexOf('\n');
+    while (newline >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line.length > 0) handleLine(line);
+      newline = buffer.indexOf('\n');
+    }
+  });
+
+  function handleLine(line: string): void {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(line);
+    } catch {
+      return;
+    }
+
+    const parsed = jsonRpcMessageSchema.safeParse(decoded);
+    if (!parsed.success || 'method' in parsed.data) return;
+
+    const { id } = parsed.data;
+    if (typeof id !== 'number') return;
+
+    const waiter = pending.get(id);
+    if (waiter === undefined) return;
+
+    pending.delete(id);
+    clearTimeout(waiter.timer);
+    waiter.resolve(parsed.data);
+  }
+
+  function failPending(error: Error): void {
+    for (const [id, waiter] of pending) {
+      pending.delete(id);
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+  }
+
+  child.on('error', (error) => {
+    failPending(new Error(`Studio MCP failed: ${error.message}`));
+  });
+
+  child.on('exit', (code) => {
+    const detail = stderrTail.trim();
+    failPending(
+      new Error(
+        `Studio MCP exited with code ${String(code)}${detail.length > 0 ? `: ${detail}` : ''}`,
+      ),
+    );
+  });
+
+  function request(
+    method: string,
+    params: Record<string, unknown> = {},
+  ): Promise<JsonRpcResponse> {
+    const id = nextId;
+    nextId += 1;
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`Studio MCP did not answer ${method} in time`));
+      }, REQUEST_TIMEOUT_MS);
+
+      pending.set(id, { resolve, reject, timer });
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`,
+      );
+    });
+  }
+
+  function ensureReady(): Promise<void> {
+    ready ??= (async () => {
+      await request('initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'lemon-pairing-companion', version: '0.1.0' },
+      });
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`,
+      );
+    })();
+
+    return ready;
+  }
+
+  return {
+    async listTools(): Promise<string[]> {
+      await ensureReady();
+      const response = await request('tools/list');
+      if (response.error !== undefined) {
+        throw new Error(
+          `Studio MCP refused tools/list: ${response.error.message}`,
+        );
+      }
+
+      const result = response.result as
+        { tools?: { name?: unknown }[] } | undefined;
+      return (result?.tools ?? [])
+        .map((tool) => tool.name)
+        .filter(
+          (name): name is string => typeof name === 'string' && name.length > 0,
+        );
+    },
+
+    async callTool(
+      name: string,
+      args: Record<string, unknown>,
+    ): Promise<JsonRpcResponse> {
+      await ensureReady();
+      return request('tools/call', { name, arguments: args });
+    },
+
+    close(): void {
+      child.kill();
+      failPending(new Error('companion is shutting down'));
+    },
+  };
+}

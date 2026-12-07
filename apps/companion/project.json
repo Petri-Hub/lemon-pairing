@@ -1,0 +1,49 @@
+{
+  "name": "companion",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/companion/src",
+  "projectType": "application",
+  "tags": ["scope:client", "type:app"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "eslint apps/companion",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p apps/companion/tsconfig.json",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config apps/companion/vitest.config.ts",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "dev": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bun apps/companion/src/main.ts run",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "bun build apps/companion/src/main.ts --compile --target=bun-linux-x64 --outfile=apps/companion/dist/lemon-pairing-linux-x64",
+          "bun build apps/companion/src/main.ts --compile --target=bun-windows-x64 --outfile=apps/companion/dist/lemon-pairing.exe"
+        ],
+        "parallel": false,
+        "cwd": "{workspaceRoot}"
+      },
+      "outputs": ["{projectRoot}/dist"]
+    }
+  }
+}

@@ -1,0 +1,168 @@
+import { randomUUID } from 'node:crypto';
+import { isToolAllowed, type RelayFrame } from '@lemon-pairing/protocol';
+import {
+  configPath,
+  loadConfig,
+  saveConfig,
+  type CompanionConfig,
+} from './config';
+import { startPairingServer } from './local-server';
+import { connectRelay } from './relay-client';
+import { startStudioMcp } from './studio-mcp';
+
+const PAGE_PORT = Number.parseInt(
+  process.env.LEMON_PAIRING_PAGE_PORT ?? '2938',
+  10,
+);
+const RELAY_URL = (process.env.LEMON_PAIRING_RELAY_URL ?? '').trim();
+const LABEL = (
+  process.env.LEMON_PAIRING_STUDIO_LABEL ?? 'Roblox Studio'
+).trim();
+const PATH = configPath();
+
+function studioCommand(): string[] | null {
+  const value = process.env.LEMON_PAIRING_STUDIO_MCP?.trim();
+  if (value === undefined || value.length === 0) return null;
+  return value.split(/\s+/);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function pair(): Promise<CompanionConfig> {
+  if (RELAY_URL.length === 0) {
+    throw new Error('LEMON_PAIRING_RELAY_URL must point at the relay');
+  }
+
+  return new Promise((resolve, reject) => {
+    const companionId = randomUUID();
+
+    const server = startPairingServer({
+      port: PAGE_PORT,
+      relayUrl: RELAY_URL,
+      label: LABEL,
+      companionId,
+      async onPaired(result) {
+        const config: CompanionConfig = {
+          relayUrl: RELAY_URL,
+          token: result.token,
+          companionId: result.companionId,
+          label: LABEL,
+          threadId: result.threadId,
+        };
+
+        await saveConfig(PATH, config);
+        console.info(
+          'paired: this Studio now belongs to thread ' + config.threadId,
+        );
+        resolve(config);
+      },
+    });
+
+    console.info(`open ${server.url} and paste the code Lemon sent you`);
+    process.once('SIGINT', () => {
+      server.close();
+      reject(new Error('pairing cancelled'));
+    });
+  });
+}
+
+function handleRelayFrame(frame: RelayFrame): void {
+  switch (frame.type) {
+    case 'welcome':
+      console.info(
+        `relay accepted this companion (connection ${frame.connectionId})`,
+      );
+      break;
+    case 'error':
+      console.warn(`relay: ${frame.message}`);
+      break;
+    case 'mcp':
+      // Slice 2 forwards this to the Studio MCP process and answers with the
+      // matching requestId. Until then the relay is told the pipe is missing.
+      console.warn(
+        'received an MCP request before the pass-through slice exists',
+      );
+      break;
+    case 'pong':
+      break;
+  }
+}
+
+async function runConnection(
+  config: CompanionConfig,
+  tools: readonly string[],
+): Promise<void> {
+  await new Promise<void>((resolve) => {
+    connectRelay({
+      relayUrl: config.relayUrl,
+      token: config.token,
+      companionId: config.companionId,
+      label: config.label,
+      platform: `${process.platform}-${process.arch}`,
+      tools,
+      onFrame: (frame) => {
+        handleRelayFrame(frame);
+      },
+      onClose: (reason) => {
+        console.warn(`relay connection closed: ${reason}`);
+        resolve();
+      },
+    });
+  });
+}
+
+async function main(): Promise<void> {
+  const command = process.argv[2] ?? 'run';
+
+  if (command === 'status') {
+    const config = await loadConfig(PATH);
+    if (config === null) {
+      console.info('not paired');
+      return;
+    }
+    console.info(`config:  ${PATH}`);
+    console.info(`relay:   ${config.relayUrl}`);
+    console.info(`label:   ${config.label}`);
+    console.info(`thread:  ${config.threadId}`);
+    console.info('token:   saved in the config file');
+    return;
+  }
+
+  let config = command === 'pair' ? null : await loadConfig(PATH);
+  config ??= await pair();
+
+  const studioArgs = studioCommand();
+  const studio = studioArgs === null ? null : startStudioMcp(studioArgs);
+  let tools: string[] = [];
+  if (studio === null) {
+    console.warn(
+      'LEMON_PAIRING_STUDIO_MCP is not set; pairing works but no Studio is attached',
+    );
+  } else {
+    try {
+      tools = (await studio.listTools()).filter((tool) => isToolAllowed(tool));
+      console.info(`Studio MCP reports ${String(tools.length)} allowed tools`);
+    } catch (error) {
+      console.warn(`could not read the Studio MCP tool list: ${String(error)}`);
+    }
+  }
+
+  const shutdown = (): void => {
+    studio?.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+
+  for (;;) {
+    await runConnection(config, tools);
+    await delay(5000);
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+});

@@ -1,0 +1,30 @@
+{
+  "name": "fake-studio-mcp",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "tools/fake-studio-mcp/src",
+  "projectType": "application",
+  "tags": ["scope:test", "type:tool"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "eslint tools/fake-studio-mcp",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p tools/fake-studio-mcp/tsconfig.json",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "start": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bun tools/fake-studio-mcp/src/main.ts",
+        "cwd": "{workspaceRoot}"
+      }
+    }
+  }
+}

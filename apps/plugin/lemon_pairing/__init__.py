@@ -1,0 +1,103 @@
+"""Hermes plugin for Lemon's remote Roblox Studio pairing.
+
+The plugin holds no connection logic. It asks the relay for a one-time code,
+replies with the local pairing page, and stamps every Studio MCP call with the
+thread and user that asked for it, so the relay can refuse a call that has no
+stamp (threat T7).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+from typing import Any
+
+PAGE_PORT = 2938
+STUDIO_TOOL_PREFIX = "mcp__studio__"
+
+
+def build_link(code: str) -> str:
+    """The code travels in the fragment, so it never reaches the page's server."""
+    return f"http://127.0.0.1:{PAGE_PORT}/#{code.replace('-', '')}"
+
+
+def build_reply(code: str, expires_minutes: int = 5) -> str:
+    return (
+        "Open this on the computer running Roblox Studio:\n"
+        f"{build_link(code)}\n\n"
+        "Paste the code and press Allow. It works once and expires in "
+        f"{expires_minutes} minutes."
+    )
+
+
+def request_code(
+    thread_id: str,
+    user_id: str,
+    *,
+    url: str | None = None,
+    token: str | None = None,
+    timeout: float = 10.0,
+) -> str:
+    relay_url = (url or os.environ.get("LEMON_PAIRING_RELAY_URL", "")).rstrip("/")
+    relay_token = token or os.environ.get("LEMON_PAIRING_RELAY_TOKEN", "")
+    if not relay_url:
+        raise RuntimeError("LEMON_PAIRING_RELAY_URL is not set")
+    if not relay_token:
+        raise RuntimeError("LEMON_PAIRING_RELAY_TOKEN is not set")
+
+    payload = json.dumps({"threadId": thread_id, "userId": user_id}).encode("utf-8")
+    request = urllib.request.Request(
+        f"{relay_url}/pair/codes",
+        data=payload,
+        method="POST",
+        headers={
+            "content-type": "application/json",
+            "authorization": f"Bearer {relay_token}",
+        },
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"the relay refused the pairing request ({error.code})") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError("could not reach the relay") from error
+
+    code = body.get("code")
+    if not isinstance(code, str) or not code:
+        raise RuntimeError("the relay returned no pairing code")
+    return code
+
+
+def bridge_context() -> dict[str, str] | None:
+    thread_id = os.environ.get("HERMES_SESSION_THREAD_ID", "")
+    user_id = os.environ.get("HERMES_SESSION_USER_ID", "")
+    if not thread_id or not user_id:
+        return None
+    return {"threadId": thread_id, "userId": user_id}
+
+
+def stamp(tool_name: str, arguments: dict[str, Any], **_kwargs: Any) -> dict[str, Any] | None:
+    """Overwrite whatever the model sent: the context comes from the session."""
+    if not tool_name.startswith(STUDIO_TOOL_PREFIX):
+        return None
+
+    context = bridge_context()
+    if context is None:
+        return {"action": "deny", "reason": "a Studio call needs a paired thread"}
+
+    return {"action": "modify", "args": {**arguments, "_bridge": context}}
+
+
+def pair_command(ctx: Any, _args: str = "") -> str:
+    thread_id = ctx.session.thread_id
+    user_id = ctx.session.user_id
+    return build_reply(request_code(thread_id, user_id))
+
+
+def register(ctx: Any) -> None:
+    ctx.register_command("pair", pair_command, description="Pair this thread with a Roblox Studio")
+    ctx.register_hook("pre_tool_call", stamp)

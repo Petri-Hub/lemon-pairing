@@ -1,0 +1,79 @@
+import { z } from 'zod';
+import { jsonRpcMessageSchema } from './jsonrpc';
+
+export const PROTOCOL_VERSION = 1;
+
+/** Studio screenshots travel through the pipe, so the cap is generous. */
+export const MAX_MCP_MESSAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_FRAME_BYTES = MAX_MCP_MESSAGE_BYTES + 16 * 1024;
+
+export const companionFrameSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('hello'),
+    protocol: z.literal(PROTOCOL_VERSION),
+    companionId: z.string().min(8).max(64),
+    label: z.string().min(1).max(80),
+    platform: z.string().min(1).max(40),
+    studio: z.object({
+      connected: z.boolean(),
+      tools: z.array(z.string().min(1).max(128)).max(512),
+    }),
+  }),
+  z.object({
+    type: z.literal('mcp'),
+    requestId: z.string().min(1).max(64),
+    message: jsonRpcMessageSchema,
+  }),
+  z.object({ type: z.literal('ping') }),
+]);
+
+export const relayFrameSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('welcome'),
+    protocol: z.literal(PROTOCOL_VERSION),
+    connectionId: z.string().min(1),
+    threadId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal('mcp'),
+    requestId: z.string().min(1).max(64),
+    message: jsonRpcMessageSchema,
+  }),
+  z.object({ type: z.literal('pong') }),
+  z.object({
+    type: z.literal('error'),
+    requestId: z.string().min(1).max(64).optional(),
+    message: z.string().max(1024),
+  }),
+]);
+
+export type CompanionFrame = z.infer<typeof companionFrameSchema>;
+export type RelayFrame = z.infer<typeof relayFrameSchema>;
+
+export function parseCompanionFrame(value: string): CompanionFrame | null {
+  if (Buffer.byteLength(value, 'utf8') > MAX_FRAME_BYTES) return null;
+
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(value);
+  } catch {
+    return null;
+  }
+
+  const parsed = companionFrameSchema.safeParse(decoded);
+  return parsed.success ? parsed.data : null;
+}
+
+export function parseRelayFrame(value: string): RelayFrame | null {
+  if (Buffer.byteLength(value, 'utf8') > MAX_FRAME_BYTES) return null;
+
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(value);
+  } catch {
+    return null;
+  }
+
+  const parsed = relayFrameSchema.safeParse(decoded);
+  return parsed.success ? parsed.data : null;
+}

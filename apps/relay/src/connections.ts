@@ -1,0 +1,57 @@
+import type { RelayFrame } from '@lemon-pairing/protocol';
+
+export interface ConnectionSink {
+  send(frame: RelayFrame): void;
+  close(): void;
+}
+
+export interface RegisteredCompanion extends ConnectionSink {
+  readonly id: string;
+  readonly companionId: string;
+  readonly label: string;
+  readonly threadId: string;
+  readonly userId: string;
+  readonly platform: string;
+  readonly tools: readonly string[];
+  readonly connectedAt: number;
+}
+
+export class Connections {
+  readonly #byId = new Map<string, RegisteredCompanion>();
+  readonly #maxPerThread: number;
+
+  constructor(maxPerThread = 8) {
+    this.#maxPerThread = maxPerThread;
+  }
+
+  /**
+   * Refuses a new companion when the thread already has the maximum, so one
+   * thread cannot grow unbounded while Lemon works.
+   */
+  add(companion: RegisteredCompanion): boolean {
+    if (this.#byId.has(companion.id)) return false;
+    if (this.forThread(companion.threadId).length >= this.#maxPerThread)
+      return false;
+
+    this.#byId.set(companion.id, companion);
+    return true;
+  }
+
+  remove(id: string): void {
+    this.#byId.delete(id);
+  }
+
+  forThread(threadId: string): RegisteredCompanion[] {
+    return [...this.#byId.values()].filter(
+      (companion) => companion.threadId === threadId,
+    );
+  }
+
+  list(): RegisteredCompanion[] {
+    return [...this.#byId.values()];
+  }
+
+  get size(): number {
+    return this.#byId.size;
+  }
+}

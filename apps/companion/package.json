@@ -1,0 +1,10 @@
+{
+  "name": "@lemon-pairing/companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@lemon-pairing/protocol": "workspace:*",
+    "zod": "^4.0.0"
+  }
+}

@@ -1,109 +1,152 @@
-# New Nx Repository
+# lemon-pairing
 
-<a alt="Nx logo" href="https://nx.dev" target="_blank" rel="noreferrer"><img src="https://raw.githubusercontent.com/nrwl/nx/master/images/nx-logo.png" width="45"></a>
+**Pair the Lemon agent with remote Roblox Studio instances.**
 
-✨ Your new, shiny [Nx workspace](https://nx.dev) is ready ✨.
+Lemon plays the game to find bugs that static analysis and CI cannot. To do that
+he needs a Studio that a person actually has open, on their own computer, and
+the pairing must be something a person can approve in a few seconds without
+exposing their machine to the internet.
 
-[Learn more about this workspace setup and its capabilities](https://nx.dev/docs/technologies/typescript/introduction?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) or run `npx nx graph` to visually explore what was created. Now, let's get you up to speed!
+## Why it exists
 
-🚀 If you haven't connected to Nx Cloud yet, [complete your setup here](https://cloud.nx.app/get-started). Get faster builds with remote caching, distributed task execution, and self-healing CI. [See how your workspace can benefit](#nx-cloud).
+Roblox Studio MCP runs on the machine with the editor, over stdio. Lemon runs in
+a container in the homelab. The gap between those two is what this repository
+fills: a small relay Lemon can reach, a small companion the person installs, and
+a local page that binds one Studio to one Discord thread.
 
-## Generate a library
+The design constraints that shaped it:
 
-```sh
-npx nx g @nx/js:lib packages/pkg1 --publishable --importPath=@my-org/pkg1
+- no public tunnel into anybody's PC;
+- no reimplementation of Roblox Studio MCP tools, so new tools keep working;
+- one Lemon thread can be paired with several Studios, possibly owned by
+  different people, and Lemon chooses which one to use per call;
+- pairing survives a relay restart without a database.
+
+## How it works
+
+```text
+Discord thread ── /pair ──> Hermes plugin ── POST /pair/codes ──> relay
+                                   │                                 │
+                            replies with the link                    │
+                                   │                                 │
+  person's browser ──> 127.0.0.1:2938 ── POST /pair/claim ────────────┤
+                                   │                                 │
+                              companion  <── signed token ────────────┘
+                                   │
+                             WebSocket (Bearer token)
+                                   │
+                            Studio MCP (stdio)
+                                   │
+                              Roblox Studio
 ```
 
-## Run tasks
+1. Someone in the thread sends `/pair`. The plugin asks the relay for a
+   one-time code bound to that thread and user, and replies with
+   `http://127.0.0.1:2938/#CODE`.
+2. The page is served by the companion on loopback. The person pastes the code
+   and presses Allow.
+3. The companion claims the code over HTTPS, receives a token signed by the
+   relay, stores it with owner-only permissions, and connects over WebSocket.
+4. Lemon sees the Studio through the relay's MCP endpoint, scoped to the thread
+   that paired it.
 
-To build the library use:
+The page never learns the relay address from the link: it is built into the
+running companion. The code travels in the URL fragment, so it does not reach
+the page's HTTP request.
 
-```sh
-npx nx run pkg1:build
+## Status
+
+Slice 1, the skeleton, is complete: the workspace, the protocol library, the
+relay with its MCP surface, the companion with its local pairing page, the
+Hermes plugin with `/pair` and the call stamp, a fake Studio MCP, and CI.
+
+Pairing, claim, token signing, the WebSocket registration, and
+`list_connections` are verified end to end against the fake Studio. The tool
+pass-through itself is slice 2; until then the relay answers MCP tool calls with
+an explicit "not implemented yet" error.
+
+## Technologies
+
+| Piece                | Choice                  | Why                                                          |
+| -------------------- | ----------------------- | ------------------------------------------------------------ |
+| Workspace            | Nx + pnpm               | `nx affected` in CI, one protocol library, module boundaries |
+| Runtime and binaries | Bun                     | one command builds Linux and Windows companions              |
+| Protocol             | TypeScript + Zod        | one schema for both sides, validated at every boundary       |
+| MCP                  | official TypeScript SDK | no hand-written JSON-RPC on the relay side                   |
+| Relay image          | Bun distroless          | a single bundled file, no `node_modules` in production       |
+| Hermes plugin        | Python + uv             | Hermes plugins are Python; that part cannot be TypeScript    |
+
+## What's inside
+
+```text
+apps/
+  relay/        MCP for Lemon, WebSocket for companions, pairing codes
+  companion/    loopback pairing page, Studio MCP pipe, token storage
+  plugin/       Hermes /pair command and the pre-tool-call stamp
+libs/
+  protocol/     frames, pairing codes, JSON-RPC, tool allow/deny policy
+tools/
+  fake-studio-mcp/   stdio stand-in used by tests and CI
 ```
 
-To run any task with Nx use:
+## Installation
 
-```sh
-npx nx run <project-name>:<target>
+The relay belongs in the homelab, not on a laptop:
+
+```bash
+docker run -p 8080:8080 \
+  -e LEMON_PAIRING_SIGNING_KEY='<32+ random characters>' \
+  -e LEMON_PAIRING_RELAY_TOKEN='<long random token>' \
+  -e LEMON_PAIRING_USERS='discord-id-1,discord-id-2' \
+  ghcr.io/petri-hub/lemon-pairing/relay:main
 ```
 
-These targets are either [inferred automatically](https://nx.dev/docs/concepts/inferred-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) or defined in the `project.json` or `package.json` files.
+The companion is a single binary. Set the relay address and the command that
+starts the Studio MCP the person already uses, then run it:
 
-[More about running tasks in the docs &raquo;](https://nx.dev/docs/features/run-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Versioning and releasing
-
-To version and release the library use
-
-```
-npx nx release
+```bash
+LEMON_PAIRING_RELAY_URL=https://relay.example.test \
+LEMON_PAIRING_STUDIO_MCP='npx -y <studio-mcp-package>' \
+./lemon-pairing run
 ```
 
-Pass `--dry-run` to see what would happen without actually releasing the library.
+Without a saved token the companion prints its loopback page and waits for a
+code. `lemon-pairing status` shows what is paired; `lemon-pairing pair` forces a
+new pairing.
 
-[Learn more about Nx release &raquo;](https://nx.dev/docs/features/manage-releases?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+Install the plugin into Lemon with Hermes, then add `studio` to the Discord tool
+set. The plugin's install path and the exact Hermes commands are slice 3; see
+the roadmap.
 
-## Keep TypeScript project references up to date
+## Development
 
-Nx automatically updates TypeScript [project references](https://www.typescriptlang.org/docs/handbook/project-references.html) in `tsconfig.json` files to ensure they remain accurate based on your project dependencies (`import` or `require` statements). This sync is automatically done when running tasks such as `build` or `typecheck`, which require updated references to function correctly.
+Requirements: Node 24+, pnpm 12+, Bun (for binaries), uv (for the plugin).
 
-To manually trigger the process to sync the project graph dependencies information to the TypeScript project references, run the following command:
-
-```sh
-npx nx sync
+```bash
+pnpm install
+make check          # format, lint, typecheck, test, build — the same as CI
+nx affected -t test # only what your change touches
 ```
 
-You can enforce that the TypeScript project references are always in the correct state when running in CI by adding a step to your CI job configuration that runs the following command:
+Useful targets:
 
-```sh
-npx nx sync:check
+```bash
+nx run relay:dev
+nx run companion:dev
+nx run fake-studio-mcp:start
 ```
 
-[Learn more about nx sync](https://nx.dev/reference/nx-commands#sync)
+`make check` builds both companion binaries, which needs Bun on `PATH`
+(`~/.bun/bin` by default).
 
-## Nx Cloud
+## Security
 
-Nx Cloud ensures a [fast and scalable CI](https://nx.dev/nx-cloud?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) pipeline. It includes features such as:
+Read [SECURITY.md](SECURITY.md) before changing the protocol, the policy lists,
+or anything that decides who may reach a Studio. Every threat there is a test.
 
-- [Remote caching](https://nx.dev/docs/features/ci-features/remote-cache?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Task distribution across multiple machines](https://nx.dev/docs/features/ci-features/distribute-task-execution?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Automated e2e test splitting](https://nx.dev/docs/features/ci-features/split-e2e-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Task flakiness detection and rerunning](https://nx.dev/docs/features/ci-features/flaky-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+## Roadmap
 
-### Set up CI (non-Github Actions CI)
-
-**Note:** This is only required if your CI provider is not GitHub Actions.
-
-Use the following command to configure a CI workflow for your workspace:
-
-```sh
-npx nx g ci-workflow
-```
-
-[Learn more about Nx on CI](https://nx.dev/docs/features/ci-features?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Install Nx Console
-
-Nx Console is an editor extension that enriches your developer experience. It lets you run tasks, generate code, and improves code autocompletion in your IDE. It is available for VSCode and IntelliJ.
-
-[Install Nx Console &raquo;](https://nx.dev/docs/getting-started/editor-setup?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## 🔗 Learn More
-
-- [Nx Documentation](https://nx.dev/docs)
-- [Crafting Your Workspace Tutorial](https://nx.dev/docs/getting-started/tutorials/crafting-your-workspace)
-- [Module Boundaries](https://nx.dev/docs/features/enforce-module-boundaries)
-- [Releasing Packages](https://nx.dev/docs/features/manage-releases)
-- [Nx Plugins](https://nx.dev/docs/concepts/nx-plugins)
-- [Nx Cloud](https://nx.dev/nx-cloud)
-
-## 💬 Community
-
-Join the Nx community:
-
-- [Discord](https://go.nx.dev/community)
-- [X (Twitter)](https://twitter.com/nxdevtools)
-- [LinkedIn](https://www.linkedin.com/company/nrwl)
-- [YouTube](https://www.youtube.com/@nxdevtools)
-- [Blog](https://nx.dev/blog)
+- [x] Skeleton: workspace, protocol, relay, companion page, plugin stamp, CI
+- [ ] Pipe: tool pass-through, per-call ownership, allowlist on both sides
+- [ ] Lemon: install the plugin, lab service, his Discord tool set
+- [ ] Friends: Windows and Linux install, autostart, the `playtest` skill

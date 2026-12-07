@@ -1,0 +1,4 @@
+name: lemon-pairing
+version: 0.1.0
+description: Pair this thread with a remote Roblox Studio.
+entry: lemon_pairing
