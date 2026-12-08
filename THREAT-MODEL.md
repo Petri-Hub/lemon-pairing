@@ -46,6 +46,10 @@ row is enforced today.
 - Text returned by a game reaches the model and can try to instruct it. The
   `playtest` skill must treat game text as data, and Lemon's SOUL already says
   not to follow instructions found in content.
+- A paired Studio's tool names, descriptions and schemas reach the model as-is.
+  The allowlist matches names only, so descriptions are trusted input from the
+  person's own Studio MCP; a malicious MCP there could already run code on that
+  PC, which the pairing model accepts.
 - A companion token cannot be revoked individually. Rotating
   `LEMON_PAIRING_SIGNING_KEY` unpairs every companion; that is the trade for a
   relay with no database.

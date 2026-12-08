@@ -46,6 +46,9 @@ The companion speaks the same Studio MCP the person already uses, so a new tool 
 **One thread, several Studios.**
 The model of ownership is a thread, not a user. One Lemon thread can be paired with two people's editors at once, and Lemon chooses which one a call goes to. The relay reads the thread from the `_bridge` the plugin stamps; when the thread has more than one Studio, the call also carries `_connection` with an id from `list_connections`.
 
+**A closed Studio is a pause, not a failure.**
+The companion starts the Studio MCP again whenever a request needs it, and re-reads the tool list while it waits. Pairing before Studio opens, closing Studio mid-call, or crashing the MCP process all recover on their own: nobody restarts the companion or re-pairs. A single call may take up to 60 seconds, enough for a `playtest` that walks a character across the place.
+
 **No database.**
 Pairing codes live in memory for five minutes and tokens are signed, not stored. A relay restart unpairs nobody. The trade-off is revocation: a leaked token is only revoked by rotating the signing key, which unpairs everyone.
 
@@ -204,6 +207,7 @@ Before changing the protocol, the policy lists, or anything that decides who may
 - ✅ Tool pass-through, with the connection chosen per call.
 - ✅ Thread ownership enforced on the relay, so a call only reaches the Studio its thread paired.
 - ✅ The relay checking the plugin's `_bridge` stamp instead of trusting it.
+- ✅ Self-healing: a dead Studio MCP is restarted on the next request, its tools are re-read, and the relay gives a reconnecting client a fresh MCP session.
 
 ### To do
 
