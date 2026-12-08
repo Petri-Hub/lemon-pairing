@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -53,9 +53,12 @@ export async function saveConfig(
   config: CompanionConfig,
 ): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, {
+  // Write beside the target and rename, so a crash mid-write cannot leave a
+  // truncated file that reads back as "not paired".
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, {
     mode: 0o600,
   });
-  // writeFile only applies the mode when creating the file.
-  await chmod(path, 0o600).catch(() => undefined);
+  await chmod(temporary, 0o600).catch(() => undefined);
+  await rename(temporary, path);
 }
