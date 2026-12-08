@@ -116,8 +116,13 @@ function handleRelayFrame(
   }
 }
 
-/** How often the companion re-reads the Studio's tool list while connected. */
+/** How often the companion re-reads the tool list while connected. */
 const STUDIO_REFRESH_MS = 15_000;
+/**
+ * A closed Studio means every check spawns a process that exits again. Checking
+ * less often keeps that quiet while still noticing when someone opens Studio.
+ */
+const STUDIO_CLOSED_REFRESH_MS = 60_000;
 
 /**
  * Reads the tool list without ever failing: Studio closed is a normal state,
@@ -161,25 +166,36 @@ async function runConnection(
   const announced = toolSignature(tools);
   let refreshing = false;
   let socket: { close: () => void } | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   // The relay only learns the tools from `hello`, so a Studio that opens after
-  // the pairing would stay invisible. Watching the list and dropping the
-  // socket re-announces it without anyone restarting the companion.
-  const timer = setInterval(() => {
-    if (refreshing) return;
-    refreshing = true;
-    void readTools(studio)
-      .then((next) => {
-        if (toolSignature(next) === announced) return;
-        console.info(
-          `Studio MCP now reports ${String(next.length)} allowed tools; re-announcing`,
-        );
-        socket?.close();
-      })
-      .finally(() => {
-        refreshing = false;
-      });
-  }, STUDIO_REFRESH_MS);
+  // the pairing would stay invisible. Watching the list and dropping the socket
+  // re-announces it without anyone restarting the companion. A closed Studio is
+  // polled slowly: each check there starts a process that immediately exits.
+  function schedule(delay: number): void {
+    timer = setTimeout(() => {
+      if (refreshing) return;
+      refreshing = true;
+      void readTools(studio)
+        .then((next) => {
+          if (toolSignature(next) !== announced) {
+            console.info(
+              `Studio MCP now reports ${String(next.length)} allowed tools; re-announcing`,
+            );
+            socket?.close();
+            return;
+          }
+          schedule(
+            next.length > 0 ? STUDIO_REFRESH_MS : STUDIO_CLOSED_REFRESH_MS,
+          );
+        })
+        .finally(() => {
+          refreshing = false;
+        });
+    }, delay);
+  }
+
+  schedule(STUDIO_REFRESH_MS);
 
   try {
     await new Promise<void>((resolve) => {
@@ -200,7 +216,7 @@ async function runConnection(
       });
     });
   } finally {
-    clearInterval(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
@@ -234,6 +250,9 @@ async function main(): Promise<void> {
     console.info('watching the Studio MCP; it may open at any time');
   }
   let tools = await readTools(studio);
+  if (studio !== null) {
+    console.info(`Studio MCP reports ${String(tools.length)} allowed tools`);
+  }
 
   const shutdown = (): void => {
     studio?.close();
