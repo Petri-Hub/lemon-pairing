@@ -8,7 +8,7 @@ import {
 import type { ConnectionSink } from './connections';
 
 /** Matches the companion's own Studio timeout, so neither side gives up first. */
-export const DEFAULT_CALL_TIMEOUT_MS = 30_000;
+const DEFAULT_CALL_TIMEOUT_MS = 30_000;
 
 type CallTarget = ConnectionSink & { readonly id: string };
 

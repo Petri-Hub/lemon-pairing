@@ -17,7 +17,6 @@ export interface PairingServerOptions {
   readonly port: number;
   readonly relayUrl: string;
   readonly label: string;
-  readonly platform: string;
   readonly companionId: string;
   readonly onPaired: (result: PairedResult) => Promise<void> | void;
 }
@@ -61,7 +60,6 @@ async function claim(
         body: JSON.stringify({
           code,
           label: options.label,
-          platform: options.platform,
           companionId: options.companionId,
         }),
       },
@@ -80,7 +78,12 @@ async function claim(
     };
   }
 
-  const body = (await response.json()) as Partial<PairedResult>;
+  let body: Partial<PairedResult>;
+  try {
+    body = (await response.json()) as Partial<PairedResult>;
+  } catch {
+    return { ok: false, error: 'the relay answered with something unexpected' };
+  }
   if (
     typeof body.token !== 'string' ||
     typeof body.companionId !== 'string' ||

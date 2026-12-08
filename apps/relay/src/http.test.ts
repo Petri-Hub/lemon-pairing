@@ -95,7 +95,7 @@ describe('relay HTTP', () => {
       request('/pair/claim', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code, label: 'My Studio', platform: 'linux' }),
+        body: JSON.stringify({ code, label: 'My Studio' }),
       }),
       'client',
     );
@@ -109,7 +109,7 @@ describe('relay HTTP', () => {
       request('/pair/claim', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code, label: 'My Studio', platform: 'linux' }),
+        body: JSON.stringify({ code, label: 'My Studio' }),
       }),
       'client',
     );
@@ -127,7 +127,6 @@ describe('relay HTTP', () => {
         body: JSON.stringify({
           code: code.toLowerCase().replace('-', ' '),
           label: 'S',
-          platform: 'linux',
         }),
       }),
       'client',
@@ -146,7 +145,6 @@ describe('relay HTTP', () => {
           body: JSON.stringify({
             code: 'ZZZZ-ZZZZ',
             label: 'S',
-            platform: 'linux',
           }),
         }),
         'same-client',

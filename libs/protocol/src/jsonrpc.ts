@@ -22,9 +22,14 @@ export const jsonRpcResponseSchema = z.looseObject({
   error: jsonRpcErrorSchema.optional(),
 });
 
+/**
+ * The request goes first: it is the only message with `method`, so putting it
+ * first keeps a request from being read as a response that happens to carry
+ * extra keys. A response has no `method` and can only match the second branch.
+ */
 export const jsonRpcMessageSchema = z.union([
-  jsonRpcResponseSchema,
   jsonRpcRequestSchema,
+  jsonRpcResponseSchema,
 ]);
 
 export type JsonRpcRequest = z.infer<typeof jsonRpcRequestSchema>;

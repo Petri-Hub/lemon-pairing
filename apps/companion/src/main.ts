@@ -11,7 +11,7 @@ import {
   saveConfig,
   type CompanionConfig,
 } from './config';
-import { startPairingServer } from './local-server';
+import { startPairingServer, type PairedResult } from './local-server';
 import { answerStudioCall } from './mcp-pipe';
 import { connectRelay } from './relay-client';
 import { startStudioMcp, type StudioMcpClient } from './studio-mcp';
@@ -58,30 +58,37 @@ async function pair(): Promise<CompanionConfig> {
       port: pagePort(),
       relayUrl: RELAY_URL,
       label: LABEL,
-      platform: PLATFORM,
       companionId,
-      async onPaired(result) {
-        const config: CompanionConfig = {
-          relayUrl: RELAY_URL,
-          token: result.token,
-          companionId: result.companionId,
-          label: LABEL,
-          threadId: result.threadId,
-        };
-
-        await saveConfig(PATH, config);
-        console.info(
-          'paired: this Studio now belongs to thread ' + config.threadId,
-        );
-        resolve(config);
-      },
+      onPaired,
     });
 
-    console.info(`open ${server.url} and paste the code Lemon sent you`);
-    process.once('SIGINT', () => {
+    // Hoisted on purpose: the server callback and the signal handler refer to
+    // each other, and only one of them ever runs.
+    async function onPaired(result: PairedResult): Promise<void> {
+      const config: CompanionConfig = {
+        relayUrl: RELAY_URL,
+        token: result.token,
+        companionId: result.companionId,
+        label: LABEL,
+        threadId: result.threadId,
+      };
+
+      await saveConfig(PATH, config);
+      // The run loop installs its own handler; this one has done its job.
+      process.off('SIGINT', cancel);
+      console.info(
+        'paired: this Studio now belongs to thread ' + config.threadId,
+      );
+      resolve(config);
+    }
+
+    function cancel(): void {
       server.close();
       reject(new Error('pairing cancelled'));
-    });
+    }
+
+    console.info(`open ${server.url} and paste the code Lemon sent you`);
+    process.once('SIGINT', cancel);
   });
 }
 

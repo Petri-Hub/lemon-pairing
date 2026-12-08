@@ -16,7 +16,6 @@ const pairRequestSchema = z.object({
 const claimRequestSchema = z.object({
   code: z.string().min(1).max(32),
   label: z.string().min(1).max(80),
-  platform: z.string().min(1).max(40),
   companionId: z.string().min(8).max(64).optional(),
 });
 

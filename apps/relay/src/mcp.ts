@@ -23,23 +23,22 @@ const bridgeSchema = z.object({
 
 const connectionChoiceSchema = z.string().min(1).max(64);
 
-const routingProperties = {
-  [BRIDGE]: {
-    type: 'object',
-    description:
-      'Filled by the Hermes plugin from the calling session. Never set it yourself.',
-    properties: {
-      threadId: { type: 'string' },
-      userId: { type: 'string' },
-    },
-    required: ['threadId', 'userId'],
-    additionalProperties: false,
+const BRIDGE_PROPERTY = {
+  type: 'object',
+  description:
+    'Filled by the Hermes plugin from the calling session. Never set it yourself.',
+  properties: {
+    threadId: { type: 'string' },
+    userId: { type: 'string' },
   },
-  [CONNECTION]: {
-    type: 'string',
-    description:
-      'The paired Studio to use when this thread has more than one. See list_connections.',
-  },
+  required: ['threadId', 'userId'],
+  additionalProperties: false,
+};
+
+const CONNECTION_PROPERTY = {
+  type: 'string',
+  description:
+    'The paired Studio to use when this thread has more than one. See list_connections.',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,10 +71,8 @@ function routingSchema(
     type: 'object',
     properties: {
       ...properties,
-      [BRIDGE]: routingProperties[BRIDGE],
-      ...(withConnection
-        ? { [CONNECTION]: routingProperties[CONNECTION] }
-        : {}),
+      [BRIDGE]: BRIDGE_PROPERTY,
+      ...(withConnection ? { [CONNECTION]: CONNECTION_PROPERTY } : {}),
     },
   };
 }
