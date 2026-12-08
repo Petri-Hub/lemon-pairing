@@ -2,12 +2,36 @@
   "name": "lemon-pairing",
   "version": "0.1.0",
   "private": true,
+  "description": "Pair the Lemon agent with remote Roblox Studio instances for playtesting.",
   "license": "MIT",
-  "description": "Pair the Lemon agent with remote Roblox Studio instances.",
-  "packageManager": "pnpm@12.21.0",
+  "homepage": "https://github.com/Petri-Hub/lemon-pairing#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Petri-Hub/lemon-pairing.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Petri-Hub/lemon-pairing/issues"
+  },
+  "author": {
+    "name": "Fernando Petri",
+    "email": "fernando.petri01@gmail.com",
+    "url": "https://petri.zip"
+  },
+  "keywords": [
+    "roblox",
+    "roblox-studio",
+    "mcp",
+    "model-context-protocol",
+    "hermes",
+    "pairing",
+    "nx",
+    "typescript",
+    "bun"
+  ],
   "engines": {
     "node": ">=24"
   },
+  "packageManager": "pnpm@12.21.0",
   "scripts": {
     "check": "make check",
     "relay:dev": "nx run relay:dev",

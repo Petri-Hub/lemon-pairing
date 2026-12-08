@@ -1,11 +1,19 @@
+# Dependencies.
+node_modules
+
+# Nx cache and workspace data.
+.nx
+
+# Build output.
 dist
 tmp
 coverage
-node_modules
-.nx
-apps/plugin/.venv
-apps/plugin/uv.lock
-pnpm-lock.yaml
 
-# diagrams are hand-written SVG
+# Python environment, written by uv.
+apps/plugin/.venv
+
+# Diagrams are exported from Excalidraw, not written by hand.
 *.svg
+
+# Lockfile written by pnpm.
+pnpm-lock.yaml
