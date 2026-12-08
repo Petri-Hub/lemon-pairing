@@ -3,6 +3,11 @@ packages:
   - 'libs/*'
   - 'tools/*'
 
+overrides:
+  # nx pins minimatch 11.0.8 exactly; 11.0.10 carries the fix. Remove this
+  # when nx moves past 11.0.8 on its own.
+  minimatch@11.0.8: 11.0.10
+
 allowBuilds:
   '@swc/core': true
   nx: true
