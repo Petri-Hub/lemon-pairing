@@ -9,8 +9,12 @@ import { createInterface } from 'node:readline';
 const MCP_PROTOCOL_VERSION = '2025-06-18';
 const LARGE_REPLY_BYTES = 3 * 1024 * 1024;
 
-function tool(name: string, description: string) {
-  return { name, description, inputSchema: {} };
+function tool(
+  name: string,
+  description: string,
+  inputSchema: Record<string, unknown> = {},
+) {
+  return { name, description, inputSchema };
 }
 
 const TOOLS = [
@@ -19,7 +23,12 @@ const TOOLS = [
   tool('start_stop_play', 'Start or stop play'),
   tool('screen_capture', 'Capture the viewport'),
   tool('get_console_output', 'Read the console'),
-  tool('execute_luau', 'Run a read-only snippet'),
+  tool('execute_luau', 'Run a read-only snippet', {
+    type: 'object',
+    properties: { code: { type: 'string' } },
+    required: ['code'],
+    additionalProperties: false,
+  }),
   tool('open_cloud_invoke', 'Dangerous cloud operation'),
 ];
 

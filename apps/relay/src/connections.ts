@@ -1,4 +1,4 @@
-import type { RelayFrame } from '@lemon-pairing/protocol';
+import type { RelayFrame, StudioTool } from '@lemon-pairing/protocol';
 
 export interface ConnectionSink {
   send(frame: RelayFrame): void;
@@ -12,7 +12,7 @@ export interface RegisteredCompanion extends ConnectionSink {
   readonly threadId: string;
   readonly userId: string;
   readonly platform: string;
-  readonly tools: readonly string[];
+  readonly tools: readonly StudioTool[];
   readonly connectedAt: number;
 }
 

@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   type CompanionFrame,
   type RelayFrame,
+  type StudioTool,
 } from '@lemon-pairing/protocol';
 
 export interface RelayClientOptions {
@@ -11,8 +12,11 @@ export interface RelayClientOptions {
   readonly companionId: string;
   readonly label: string;
   readonly platform: string;
-  readonly tools: readonly string[];
-  readonly onFrame: (frame: RelayFrame) => void;
+  readonly tools: readonly StudioTool[];
+  readonly onFrame: (
+    frame: RelayFrame,
+    send: (frame: CompanionFrame) => void,
+  ) => void;
   readonly onClose: (reason: string) => void;
 }
 
@@ -34,6 +38,10 @@ export function connectRelay(options: RelayClientOptions): {
     headers: { Authorization: `Bearer ${options.token}` },
   } as unknown as string[]);
 
+  const send = (frame: CompanionFrame): void => {
+    socket.send(JSON.stringify(frame));
+  };
+
   // `error` is usually followed by `close`, so report the first reason once.
   let closeReported = false;
   const reportClose = (reason: string): void => {
@@ -52,14 +60,14 @@ export function connectRelay(options: RelayClientOptions): {
   };
 
   socket.addEventListener('open', () => {
-    socket.send(JSON.stringify(hello));
+    send(hello);
   });
 
   socket.addEventListener('message', (event) => {
     if (typeof event.data !== 'string') return;
 
     const frame = parseRelayFrame(event.data);
-    if (frame !== null) options.onFrame(frame);
+    if (frame !== null) options.onFrame(frame, send);
   });
 
   socket.addEventListener('close', (event) => {

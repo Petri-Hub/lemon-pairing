@@ -50,6 +50,35 @@ def test_stamp_overwrites_what_the_model_sent(monkeypatch) -> None:
     }
 
 
+def test_stamp_keeps_the_connection_the_model_chose(monkeypatch) -> None:
+    monkeypatch.setenv("HERMES_SESSION_THREAD_ID", "thread-1")
+    monkeypatch.setenv("HERMES_SESSION_USER_ID", "user-1")
+
+    result = stamp(
+        "mcp__studio__execute_luau",
+        {"_connection": "connection-1", "code": "return 1"},
+    )
+
+    assert result == {
+        "action": "modify",
+        "args": {
+            "_connection": "connection-1",
+            "code": "return 1",
+            "_bridge": {"threadId": "thread-1", "userId": "user-1"},
+        },
+    }
+
+
+def test_stamp_covers_the_connection_list(monkeypatch) -> None:
+    monkeypatch.setenv("HERMES_SESSION_THREAD_ID", "thread-1")
+    monkeypatch.setenv("HERMES_SESSION_USER_ID", "user-1")
+
+    assert stamp("mcp__studio__list_connections", {}) == {
+        "action": "modify",
+        "args": {"_bridge": {"threadId": "thread-1", "userId": "user-1"}},
+    }
+
+
 def test_stamp_leaves_other_tools_alone() -> None:
     assert stamp("read_file", {"path": "/etc/hosts"}) is None
 

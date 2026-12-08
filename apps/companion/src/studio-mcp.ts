@@ -1,7 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import {
   jsonRpcMessageSchema,
+  studioToolSchema,
   type JsonRpcResponse,
+  type StudioTool,
 } from '@lemon-pairing/protocol';
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -17,7 +19,7 @@ interface PendingRequest {
 }
 
 export interface StudioMcpClient {
-  listTools(): Promise<string[]>;
+  listTools(): Promise<StudioTool[]>;
   callTool(
     name: string,
     args: Record<string, unknown>,
@@ -143,7 +145,7 @@ export function startStudioMcp(command: readonly string[]): StudioMcpClient {
   }
 
   return {
-    async listTools(): Promise<string[]> {
+    async listTools(): Promise<StudioTool[]> {
       await ensureReady();
       const response = await request('tools/list');
       if (response.error !== undefined) {
@@ -152,13 +154,11 @@ export function startStudioMcp(command: readonly string[]): StudioMcpClient {
         );
       }
 
-      const result = response.result as
-        { tools?: { name?: unknown }[] } | undefined;
-      return (result?.tools ?? [])
-        .map((tool) => tool.name)
-        .filter(
-          (name): name is string => typeof name === 'string' && name.length > 0,
-        );
+      const result = response.result as { tools?: unknown[] } | undefined;
+      return (result?.tools ?? []).flatMap((tool) => {
+        const parsed = studioToolSchema.safeParse(tool);
+        return parsed.success ? [parsed.data] : [];
+      });
     },
 
     async callTool(

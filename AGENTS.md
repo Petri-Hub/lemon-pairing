@@ -11,8 +11,8 @@ Discord thread with one or more Studios.
 
 - Read [THREAT-MODEL.md](THREAT-MODEL.md) and [README.md](README.md). The protocol and
   the policy lists decide what is safe; everything else is plumbing.
-- Check the current slice in the roadmap. Do not build slice 3 behavior inside a
-  slice 2 change.
+- Check the roadmap first. Do not build the next slice's behavior inside the
+  current one.
 - Run `make check` before opening a pull request. It is exactly what CI runs.
 
 ## Layout and boundaries

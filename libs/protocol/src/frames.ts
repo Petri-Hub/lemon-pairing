@@ -3,6 +3,18 @@ import { jsonRpcMessageSchema } from './jsonrpc';
 
 export const PROTOCOL_VERSION = 1;
 
+/**
+ * One tool as the Studio MCP describes it. The relay advertises these to Lemon,
+ * so the model sees the real input schema instead of a relay invention.
+ */
+export const studioToolSchema = z.object({
+  name: z.string().min(1).max(128),
+  description: z.string().max(4096).optional(),
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
+});
+
+export type StudioTool = z.infer<typeof studioToolSchema>;
+
 /** Studio screenshots travel through the pipe, so the cap is generous. */
 export const MAX_MCP_MESSAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_FRAME_BYTES = MAX_MCP_MESSAGE_BYTES + 16 * 1024;
@@ -16,7 +28,7 @@ export const companionFrameSchema = z.discriminatedUnion('type', [
     platform: z.string().min(1).max(40),
     studio: z.object({
       connected: z.boolean(),
-      tools: z.array(z.string().min(1).max(128)).max(512),
+      tools: z.array(studioToolSchema).max(512),
     }),
   }),
   z.object({

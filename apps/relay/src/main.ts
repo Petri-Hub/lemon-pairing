@@ -11,6 +11,7 @@ import { Connections, type RegisteredCompanion } from './connections';
 import { bearerToken, createHttpHandler, tokenMatches } from './http';
 import { createMcpHandler } from './mcp';
 import { PairingCodes } from './pairing-codes';
+import { PassThrough } from './pass-through';
 import { verifyToken } from './tokens';
 
 interface WebSocketData {
@@ -21,8 +22,9 @@ interface WebSocketData {
 const config = loadConfig();
 const codes = new PairingCodes({ ttlMs: config.codeTtlMs });
 const connections = new Connections(config.maxCompanionsPerThread);
+const passThrough = new PassThrough();
 const httpHandler = createHttpHandler({ config, codes, connections });
-const mcp = createMcpHandler(connections);
+const mcp = createMcpHandler(connections, passThrough);
 
 function unauthorized(): Response {
   return new Response('unauthorized', { status: 401 });
@@ -130,20 +132,26 @@ const server = Bun.serve<WebSocketData>({
         case 'ping':
           send(ws, { type: 'pong' });
           break;
-        case 'mcp':
-          // Slice 2 turns this into the pass-through pipe. Until then, answer so
-          // a caller does not hang waiting for a response that never comes.
-          sendError(
-            ws,
-            'tool pass-through is not implemented yet',
-            frame.requestId,
-          );
+        case 'mcp': {
+          const connectionId = ws.data.connectionId;
+          if (connectionId === undefined) {
+            sendError(ws, 'register before sending MCP messages');
+            return;
+          }
+          passThrough.settle(connectionId, frame.requestId, frame.message);
           break;
+        }
       }
     },
     close(ws) {
-      if (ws.data.connectionId !== undefined)
-        connections.remove(ws.data.connectionId);
+      const connectionId = ws.data.connectionId;
+      if (connectionId === undefined) return;
+
+      connections.remove(connectionId);
+      passThrough.failConnection(
+        connectionId,
+        'the companion disconnected before answering',
+      );
     },
   },
 });

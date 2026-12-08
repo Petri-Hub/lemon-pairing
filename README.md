@@ -44,7 +44,7 @@ A pairing is a local decision, made on a page only that computer can reach. The 
 The companion speaks the same Studio MCP the person already uses, so a new tool keeps working without a change here. The allowlist narrows what is reachable; it does not invent a second API.
 
 **One thread, several Studios.**
-The model of ownership is a thread, not a user. One Lemon thread can be paired with two people's editors at once, and Lemon chooses which one a call goes to.
+The model of ownership is a thread, not a user. One Lemon thread can be paired with two people's editors at once, and Lemon chooses which one a call goes to. The relay reads the thread from the `_bridge` the plugin stamps; when the thread has more than one Studio, the call also carries `_connection` with an id from `list_connections`.
 
 **No database.**
 Pairing codes live in memory for five minutes and tokens are signed, not stored. A relay restart unpairs nobody. The trade-off is revocation: a leaked token is only revoked by rotating the signing key, which unpairs everyone.
@@ -120,7 +120,7 @@ Four small projects and one shared protocol library. Every defense in [THREAT-MO
 
 Slice 1, the skeleton, is complete and verified end to end against the fake Studio: issuing a code, claiming it on the companion page, signing and storing the token (`0600`), registering the WebSocket, and listing the connection and its tools through the relay's MCP endpoint. The relay image builds, serves `/healthz`, and is published to GHCR on every merge.
 
-The tool pass-through itself is slice 2. Until it lands, the relay answers MCP tool calls with an explicit "not implemented yet" error, `list_connections` returns every connection instead of scoping it to the calling thread, and the relay does not yet verify the plugin's `_bridge` stamp. [THREAT-MODEL.md](THREAT-MODEL.md) marks exactly which rows are still open.
+Slice 2, the pass-through, is complete and verified end to end against the fake Studio: the relay advertises each paired Studio's allowlisted tools, forwards a call to the Studio of the calling thread, and returns its result. A call the companion never answers, a companion that disconnects mid-call, an unstamped call and a call aimed at another thread's Studio are all covered by tests.
 
 ## Work on the project
 
@@ -201,12 +201,12 @@ Before changing the protocol, the policy lists, or anything that decides who may
 - ✅ Format, lint, typecheck, tests and builds in GitHub Actions, affected by change.
 - ✅ Relay image published to GHCR on every merge.
 - ✅ Pairing verified end to end: code, claim, token, socket and `list_connections`.
+- ✅ Tool pass-through, with the connection chosen per call.
+- ✅ Thread ownership enforced on the relay, so a call only reaches the Studio its thread paired.
+- ✅ The relay checking the plugin's `_bridge` stamp instead of trusting it.
 
 ### To do
 
-- [ ] Tool pass-through, with the connection chosen per call.
-- [ ] Thread ownership enforced on the relay, so a call only reaches the Studio its thread paired.
-- [ ] The relay checking the plugin's `_bridge` stamp instead of trusting it.
 - [ ] Install the plugin into Lemon, add the relay to the lab, and configure his Discord tool set.
 - [ ] Windows and Linux installers, autostart, and the `playtest` skill.
 - [ ] Decide on token revocation, so one leaked token does not unpair everyone.

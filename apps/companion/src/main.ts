@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { isToolAllowed, type RelayFrame } from '@lemon-pairing/protocol';
+import {
+  isToolAllowed,
+  type CompanionFrame,
+  type RelayFrame,
+  type StudioTool,
+} from '@lemon-pairing/protocol';
 import {
   configPath,
   loadConfig,
@@ -7,8 +12,9 @@ import {
   type CompanionConfig,
 } from './config';
 import { startPairingServer } from './local-server';
+import { answerStudioCall } from './mcp-pipe';
 import { connectRelay } from './relay-client';
-import { startStudioMcp } from './studio-mcp';
+import { startStudioMcp, type StudioMcpClient } from './studio-mcp';
 
 const DEFAULT_PAGE_PORT = 2938;
 const RECONNECT_DELAY_MS = 5000;
@@ -79,7 +85,11 @@ async function pair(): Promise<CompanionConfig> {
   });
 }
 
-function handleRelayFrame(frame: RelayFrame): void {
+function handleRelayFrame(
+  frame: RelayFrame,
+  send: (frame: CompanionFrame) => void,
+  studio: StudioMcpClient | null,
+): void {
   switch (frame.type) {
     case 'welcome':
       console.info(
@@ -90,11 +100,9 @@ function handleRelayFrame(frame: RelayFrame): void {
       console.warn(`relay: ${frame.message}`);
       break;
     case 'mcp':
-      // Slice 2 forwards this to the Studio MCP process and answers with the
-      // matching requestId. Until then the relay is told the pipe is missing.
-      console.warn(
-        'received an MCP request before the pass-through slice exists',
-      );
+      void answerStudioCall(frame.message, studio).then((message) => {
+        send({ type: 'mcp', requestId: frame.requestId, message });
+      });
       break;
     case 'pong':
       break;
@@ -103,7 +111,8 @@ function handleRelayFrame(frame: RelayFrame): void {
 
 async function runConnection(
   config: CompanionConfig,
-  tools: readonly string[],
+  studio: StudioMcpClient | null,
+  tools: readonly StudioTool[],
 ): Promise<void> {
   await new Promise<void>((resolve) => {
     connectRelay({
@@ -113,7 +122,9 @@ async function runConnection(
       label: config.label,
       platform: PLATFORM,
       tools,
-      onFrame: handleRelayFrame,
+      onFrame: (frame, send) => {
+        handleRelayFrame(frame, send, studio);
+      },
       onClose: (reason) => {
         console.warn(`relay connection closed: ${reason}`);
         resolve();
@@ -144,14 +155,16 @@ async function main(): Promise<void> {
 
   const studioArgs = studioCommand();
   const studio = studioArgs === null ? null : startStudioMcp(studioArgs);
-  let tools: string[] = [];
+  let tools: StudioTool[] = [];
   if (studio === null) {
     console.warn(
       'LEMON_PAIRING_STUDIO_MCP is not set; pairing works but no Studio is attached',
     );
   } else {
     try {
-      tools = (await studio.listTools()).filter((tool) => isToolAllowed(tool));
+      tools = (await studio.listTools()).filter((tool) =>
+        isToolAllowed(tool.name),
+      );
       console.info(`Studio MCP reports ${String(tools.length)} allowed tools`);
     } catch (error) {
       console.warn(`could not read the Studio MCP tool list: ${String(error)}`);
@@ -166,7 +179,7 @@ async function main(): Promise<void> {
   process.once('SIGTERM', shutdown);
 
   for (;;) {
-    await runConnection(config, tools);
+    await runConnection(config, studio, tools);
     await delay(RECONNECT_DELAY_MS);
   }
 }

@@ -1,25 +1,67 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_FRAME_BYTES,
+  PROTOCOL_VERSION,
   parseCompanionFrame,
   parseRelayFrame,
-  PROTOCOL_VERSION,
 } from '../src/frames';
+
+function hello(tools: unknown[]) {
+  return {
+    type: 'hello',
+    protocol: PROTOCOL_VERSION,
+    companionId: 'companion-1',
+    label: 'Studio',
+    platform: 'linux',
+    studio: { connected: true, tools },
+  };
+}
 
 describe('frames', () => {
   it('accepts a hello frame', () => {
     const parsed = parseCompanionFrame(
-      JSON.stringify({
-        type: 'hello',
-        protocol: PROTOCOL_VERSION,
-        companionId: 'companion-1',
-        label: 'Studio',
-        platform: 'linux',
-        studio: { connected: true, tools: ['screen_capture'] },
-      }),
+      JSON.stringify(hello([{ name: 'screen_capture' }])),
     );
 
     expect(parsed?.type).toBe('hello');
+  });
+
+  it('accepts a hello that carries full tool definitions', () => {
+    const parsed = parseCompanionFrame(
+      JSON.stringify(
+        hello([
+          {
+            name: 'execute_luau',
+            description: 'Run a read-only snippet',
+            inputSchema: {
+              type: 'object',
+              properties: { code: { type: 'string' } },
+            },
+          },
+        ]),
+      ),
+    );
+
+    expect(parsed).toMatchObject({
+      type: 'hello',
+      studio: {
+        tools: [
+          {
+            name: 'execute_luau',
+            description: 'Run a read-only snippet',
+            inputSchema: { properties: { code: { type: 'string' } } },
+          },
+        ],
+      },
+    });
+  });
+
+  it('drops a hello whose tool has no name', () => {
+    const parsed = parseCompanionFrame(
+      JSON.stringify(hello([{ description: 'nameless' }])),
+    );
+
+    expect(parsed).toBeNull();
   });
 
   it('accepts an MCP message inside a frame', () => {
