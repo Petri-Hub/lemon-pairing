@@ -1,57 +1,30 @@
-# Security
+# Security Policy
 
-This tool lets an agent drive Roblox Studio on someone else's computer. The
-threat model below is the reason the protocol is small and the allowlists are
-short. Treat this file as part of the code: changing a defense means changing a
-test.
+## Supported Versions
 
-## Trust boundaries
+This is a personal project — there's only one version (`main`). If something needs fixing, it gets fixed there.
 
-- **Lemon's container and the relay** share a network and a Bearer token. The
-  relay's MCP port is never exposed through a public tunnel.
-- **The relay and a companion** speak the framed protocol in
-  `libs/protocol/src/frames.ts`. The relay never sends a command, only MCP
-  messages.
-- **The companion and Studio MCP** speak JSON-RPC over stdio, exactly as the
-  Studio MCP package already does.
-- **The pairing page and the companion** share loopback. A website may also
-  reach loopback, which is why Host and Origin are checked on every request.
-- **The page and the code** only meet in the browser. The code is in the
-  fragment, never in a query string or a log.
+## Reporting a Vulnerability
 
-## Threats
+If you find a security issue, please tell me privately instead of posting it publicly. Use GitHub's [private vulnerability reporting](https://github.com/Petri-Hub/lemon-pairing/security/advisories/new) or send an email to [fernando.petri01@gmail.com](mailto:fernando.petri01@gmail.com), with:
 
-| #   | Threat                                       | Defense                                                                          | Where                                   |
-| --- | -------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------- |
-| T1  | The relay makes a PC run something           | Protocol carries MCP messages only; the companion decides what process to start  | `frames.ts`, `studio-mcp.ts`            |
-| T2  | A dangerous Studio tool is called            | Never-list on the companion, allowlist on the relay                              | `policy.ts`                             |
-| T3  | A website reaches the local page             | Exact Host and Origin, JSON only, no CORS, no framing                            | `guards.ts`, `local-server.ts`          |
-| T4  | A link points the companion at another relay | Relay address comes from the companion's environment, never from the link        | `local-server.ts`                       |
-| T5  | A code is guessed or reused                  | 8-character code, single use, 5 minutes, per-client limiter                      | `pairing-codes.ts`, `http.ts`           |
-| T6  | The relay is reached from outside the lab    | Relay token, MCP port kept off the tunnel                                        | `http.ts`, deployment                   |
-| T7  | The model forges a thread or user            | Plugin overwrites `_bridge` from the session; unstamped calls are refused        | `plugin/`, slice 2                      |
-| T8  | One thread reaches another thread's Studio   | The connection is bound to a thread at claim time; ownership is checked per call | `connections.ts`, slice 2               |
-| T9  | Someone outside the allowlist pairs          | Checked when a code is issued, claimed, and when the socket opens                | `config.ts`, `http.ts`, `main.ts`       |
-| T10 | Huge or malformed messages                   | Zod on every boundary, 4 MiB frame cap, 8 KiB request cap, request timeouts      | `frames.ts`, `http.ts`, `studio-mcp.ts` |
-| T11 | A tampered dependency or binary              | Few runtime dependencies, frozen lockfile, CI builds from source                 | `pnpm-lock.yaml`, CI                    |
+- What you found
+- How to reproduce it
+- Any relevant config or logs (make sure to remove passwords, tokens and signing keys first)
 
-A test named after its threat is the definition of done for that row. When a
-row says "slice 2", the defense exists in the protocol or the plugin but the
-relay does not enforce it yet, and the relay is not deployed until it does.
+This project drives Roblox Studio on someone else's computer, so reports about the pairing page, the signed token, or the relay's allowlist are especially welcome.
 
-## Accepted risks
+## What happens next
 
-- `execute_luau` can read and change the open place. It is needed for
-  navigation and state checks; the person approving the pairing sees which
-  Studio they are attaching.
-- Text returned by a game reaches the model and can try to instruct it. The
-  `playtest` skill must treat game text as data, and Lemon's SOUL already says
-  not to follow instructions found in content.
-- A companion token cannot be revoked individually. Rotating
-  `LEMON_PAIRING_SIGNING_KEY` unpairs every companion; that is the trade for a
-  relay with no database.
+1. I'll check the report and confirm the issue
+2. I'll write and test a fix
+3. I'll merge the fix into `main`
+4. I'll let you know when it's live
 
-## Reporting
+## Security model
 
-This is Petri's personal tooling. Report an issue privately to him rather than
-opening a public issue with exploit details.
+The threat model, the defense for each threat, and the rows still open are in [THREAT-MODEL.md](THREAT-MODEL.md). Read it before changing the protocol, the policy lists, or anything that decides who may reach a Studio.
+
+## Suggestions
+
+If you have ideas on how to improve this policy, feel free to open a pull request.

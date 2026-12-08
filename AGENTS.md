@@ -9,7 +9,7 @@ Discord thread with one or more Studios.
 
 ## Before changing anything
 
-- Read [SECURITY.md](SECURITY.md) and [README.md](README.md). The protocol and
+- Read [THREAT-MODEL.md](THREAT-MODEL.md) and [README.md](README.md). The protocol and
   the policy lists decide what is safe; everything else is plumbing.
 - Check the current slice in the roadmap. Do not build slice 3 behavior inside a
   slice 2 change.
@@ -32,13 +32,15 @@ tools/fake-studio-mcp   test stand-in, no Roblox needed
   HTTP; it does not use the TypeScript packages.
 - The companion spawns the user's Studio MCP command. Never replace it with a
   bundled copy, and never add a tool handler that reimplements one of its tools.
+- `assets/` holds the README diagram. Edit `how-it-works.excalidraw` and export
+  it to `how-it-works.svg`; do not hand-write the SVG.
 
 ## Rules
 
 - **No new dependency without asking.** The runtime set is MCP SDK, Zod, and
   nothing else on the relay side.
 - **One slice per pull request**, with its tests. A slice updates the roadmap
-  and, when it closes a threat row, SECURITY.md.
+  and, when it closes a threat row, THREAT-MODEL.md.
 - **Threat tests are named after the threat.** If you add a defense for T#, add
   a test whose name contains T#.
 - **Fail closed.** Missing configuration, an unknown tool, an unstamped call, or

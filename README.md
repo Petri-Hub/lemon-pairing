@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/Petri-Hub/lemon-pairing/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Petri-Hub/lemon-pairing/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://github.com/Petri-Hub/lemon-pairing/actions/workflows/relay-image.yml"><img alt="Relay image" src="https://github.com/Petri-Hub/lemon-pairing/actions/workflows/relay-image.yml/badge.svg" /></a>
+  <a href="https://github.com/Petri-Hub/lemon-pairing/actions/workflows/publish.yml"><img alt="Publish" src="https://github.com/Petri-Hub/lemon-pairing/actions/workflows/publish.yml/badge.svg" /></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Petri-Hub/lemon-pairing" /></a>
   <img alt="Time spent" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flab-wakapi.petri.zip%2Fapi%2Fcompat%2Fshields%2Fv1%2FPetri%2Fproject%3Alemon-pairing%2Finterval%3Aall_time&label=time%20spent&logo=wakatime&logoColor=white&color=blue&cacheSeconds=3600" />
 </p>
@@ -50,7 +50,7 @@ The model of ownership is a thread, not a user. One Lemon thread can be paired w
 Pairing codes live in memory for five minutes and tokens are signed, not stored. A relay restart unpairs nobody. The trade-off is revocation: a leaked token is only revoked by rotating the signing key, which unpairs everyone.
 
 **Small enough to read.**
-Four small projects and one shared protocol library. Every defense in [SECURITY.md](SECURITY.md) has a test named after its threat, because this tool drives an editor on a computer I do not control.
+Four small projects and one shared protocol library. Every defense in [THREAT-MODEL.md](THREAT-MODEL.md) has a test named after its threat, because this tool drives an editor on a computer I do not control.
 
 ## What's inside
 
@@ -87,9 +87,12 @@ Four small projects and one shared protocol library. Every defense in [SECURITY.
 
 ```sh
 .
-├── .github/workflows/
-│   ├── ci.yml                    # affected checks and the companion builds
-│   └── relay-image.yml           # publishes the relay image to GHCR
+├── .github/
+│   ├── CODEOWNERS                # every change asks for my review
+│   └── workflows/
+│       ├── ci.yml                # affected checks and the companion builds
+│       ├── publish.yml           # publishes the relay image to GHCR
+│       └── assignee.yml          # assigns a pull request to its author
 │
 ├── apps/
 │   ├── relay/                    # Bun server: MCP, WebSocket, pairing codes, tokens
@@ -104,18 +107,20 @@ Four small projects and one shared protocol library. Every defense in [SECURITY.
 │   └── fake-studio-mcp/          # stdio Studio stand-in for tests and CI
 │
 ├── assets/
+│   ├── how-it-works.excalidraw   # editable source of the diagram above
 │   └── how-it-works.svg          # the diagram above
 │
 ├── Makefile                      # the local commands, the same ones CI runs
 ├── nx.json                       # project graph and cache configuration
-└── SECURITY.md                   # threat model, one row per defense
+├── SECURITY.md                   # how to report a vulnerability
+└── THREAT-MODEL.md               # one row per threat and its defense
 ```
 
 ## Status
 
 Slice 1, the skeleton, is complete and verified end to end against the fake Studio: issuing a code, claiming it on the companion page, signing and storing the token (`0600`), registering the WebSocket, and listing the connection and its tools through the relay's MCP endpoint. The relay image builds, serves `/healthz`, and is published to GHCR on every merge.
 
-The tool pass-through itself is slice 2. Until it lands, the relay answers MCP tool calls with an explicit "not implemented yet" error, `list_connections` returns every connection instead of scoping it to the calling thread, and the relay does not yet verify the plugin's `_bridge` stamp. [SECURITY.md](SECURITY.md) marks exactly which rows are still open.
+The tool pass-through itself is slice 2. Until it lands, the relay answers MCP tool calls with an explicit "not implemented yet" error, `list_connections` returns every connection instead of scoping it to the calling thread, and the relay does not yet verify the plugin's `_bridge` stamp. [THREAT-MODEL.md](THREAT-MODEL.md) marks exactly which rows are still open.
 
 ## Work on the project
 
@@ -180,7 +185,9 @@ The MCP port is meant for Lemon's container and should stay off any public tunne
 
 ## Security
 
-Read [SECURITY.md](SECURITY.md) before changing the protocol, the policy lists, or anything that decides who may reach a Studio. The threat model is short and specific, and a test named after each threat is the definition of done for that row.
+To report a vulnerability, read [SECURITY.md](SECURITY.md). It explains the private channel and what to include.
+
+Before changing the protocol, the policy lists, or anything that decides who may reach a Studio, read [THREAT-MODEL.md](THREAT-MODEL.md). The threat model is short and specific, and a test named after each threat is the definition of done for that row.
 
 ## Roadmap
 
