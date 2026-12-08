@@ -116,28 +116,92 @@ function handleRelayFrame(
   }
 }
 
+/** How often the companion re-reads the Studio's tool list while connected. */
+const STUDIO_REFRESH_MS = 15_000;
+
+/**
+ * Reads the tool list without ever failing: Studio closed is a normal state,
+ * not a reason to stop. The warning is printed once per distinct failure so a
+ * closed Studio does not fill the log.
+ */
+let lastToolError = '';
+
+async function readTools(
+  studio: StudioMcpClient | null,
+): Promise<StudioTool[]> {
+  if (studio === null) return [];
+
+  try {
+    const tools = (await studio.listTools()).filter((tool) =>
+      isToolAllowed(tool.name),
+    );
+    lastToolError = '';
+    return tools;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message !== lastToolError) {
+      lastToolError = message;
+      console.warn(`could not read the Studio MCP tool list: ${message}`);
+    }
+    return [];
+  }
+}
+
+function toolSignature(tools: readonly StudioTool[]): string {
+  return JSON.stringify(
+    [...tools].sort((left, right) => left.name.localeCompare(right.name)),
+  );
+}
+
 async function runConnection(
   config: CompanionConfig,
   studio: StudioMcpClient | null,
   tools: readonly StudioTool[],
 ): Promise<void> {
-  await new Promise<void>((resolve) => {
-    connectRelay({
-      relayUrl: config.relayUrl,
-      token: config.token,
-      companionId: config.companionId,
-      label: config.label,
-      platform: PLATFORM,
-      tools,
-      onFrame: (frame, send) => {
-        handleRelayFrame(frame, send, studio);
-      },
-      onClose: (reason) => {
-        console.warn(`relay connection closed: ${reason}`);
-        resolve();
-      },
+  const announced = toolSignature(tools);
+  let refreshing = false;
+  let socket: { close: () => void } | undefined;
+
+  // The relay only learns the tools from `hello`, so a Studio that opens after
+  // the pairing would stay invisible. Watching the list and dropping the
+  // socket re-announces it without anyone restarting the companion.
+  const timer = setInterval(() => {
+    if (refreshing) return;
+    refreshing = true;
+    void readTools(studio)
+      .then((next) => {
+        if (toolSignature(next) === announced) return;
+        console.info(
+          `Studio MCP now reports ${String(next.length)} allowed tools; re-announcing`,
+        );
+        socket?.close();
+      })
+      .finally(() => {
+        refreshing = false;
+      });
+  }, STUDIO_REFRESH_MS);
+
+  try {
+    await new Promise<void>((resolve) => {
+      socket = connectRelay({
+        relayUrl: config.relayUrl,
+        token: config.token,
+        companionId: config.companionId,
+        label: config.label,
+        platform: PLATFORM,
+        tools,
+        onFrame: (frame, send) => {
+          handleRelayFrame(frame, send, studio);
+        },
+        onClose: (reason) => {
+          console.warn(`relay connection closed: ${reason}`);
+          resolve();
+        },
+      });
     });
-  });
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 async function main(): Promise<void> {
@@ -162,21 +226,14 @@ async function main(): Promise<void> {
 
   const studioArgs = studioCommand();
   const studio = studioArgs === null ? null : startStudioMcp(studioArgs);
-  let tools: StudioTool[] = [];
   if (studio === null) {
     console.warn(
       'LEMON_PAIRING_STUDIO_MCP is not set; pairing works but no Studio is attached',
     );
   } else {
-    try {
-      tools = (await studio.listTools()).filter((tool) =>
-        isToolAllowed(tool.name),
-      );
-      console.info(`Studio MCP reports ${String(tools.length)} allowed tools`);
-    } catch (error) {
-      console.warn(`could not read the Studio MCP tool list: ${String(error)}`);
-    }
+    console.info('watching the Studio MCP; it may open at any time');
   }
+  let tools = await readTools(studio);
 
   const shutdown = (): void => {
     studio?.close();
@@ -188,6 +245,8 @@ async function main(): Promise<void> {
   for (;;) {
     await runConnection(config, studio, tools);
     await delay(RECONNECT_DELAY_MS);
+    // Studio may have been opened, closed or restarted while disconnected.
+    tools = await readTools(studio);
   }
 }
 
