@@ -68,8 +68,12 @@ interface McpAnswer {
 }
 
 /** A small MCP client over the handler, so the tests drive the real surface. */
-function connect(connections: Connections, passThrough = new PassThrough()) {
-  const mcp = createMcpHandler(connections, passThrough);
+function connect(
+  connections: Connections,
+  passThrough = new PassThrough(),
+  shared?: ReturnType<typeof createMcpHandler>,
+) {
+  const mcp = shared ?? createMcpHandler(connections, passThrough);
   let sessionId = '';
   let id = 1;
 
@@ -130,6 +134,48 @@ describe('relay MCP surface', () => {
 
     expect(answer.result).toBeDefined();
     expect(client.session).not.toBe('');
+  });
+
+  it('accepts a second client initializing while the first is open', async () => {
+    const connections = new Connections();
+    const mcp = createMcpHandler(connections, new PassThrough());
+    const first = connect(connections, new PassThrough(), mcp);
+    const second = connect(connections, new PassThrough(), mcp);
+
+    await first.initialize();
+    const answer = await second.initialize();
+
+    // A relay that restarted its client must not need a restart itself.
+    expect(answer.result).toBeDefined();
+    expect(second.session).not.toBe('');
+    expect(second.session).not.toBe(first.session);
+    await expect(second.listTools()).resolves.toHaveProperty('result.tools');
+  });
+
+  it('asks a client with an unknown session to initialize again', async () => {
+    const mcp = createMcpHandler(new Connections(), new PassThrough());
+
+    const response = await mcp.handle(
+      new Request('http://relay.test/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'mcp-session-id': 'gone',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/list',
+          params: {},
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { message: 'unknown session' },
+    });
   });
 
   it('lists the allowlisted Studio tools with the routing fields', async () => {

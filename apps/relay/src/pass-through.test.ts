@@ -95,6 +95,24 @@ describe('pass-through', () => {
     expect(passThrough.pendingCount).toBe(0);
   });
 
+  it('refuses more calls than one Studio should handle at once', async () => {
+    const passThrough = new PassThrough(60_000, 1);
+    const studio = target('connection-1');
+
+    const first = passThrough.call(studio, REQUEST);
+    await expect(passThrough.call(studio, REQUEST)).rejects.toThrow(
+      'in flight',
+    );
+
+    const frame = studio.sent[0] as Extract<RelayFrame, { type: 'mcp' }>;
+    passThrough.settle('connection-1', frame.requestId, {
+      jsonrpc: '2.0',
+      id: frame.message.id ?? null,
+      result: { content: [{ type: 'text', text: 'ok' }] },
+    });
+    await expect(first).resolves.toHaveProperty('result');
+  });
+
   it('fails the pending calls of a companion that left', async () => {
     const passThrough = new PassThrough();
     const studio = target('connection-1');

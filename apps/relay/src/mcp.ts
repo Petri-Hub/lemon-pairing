@@ -142,109 +142,205 @@ function chooseConnection(
  * The relay's own MCP server: the connection list plus every allowlisted tool
  * the paired companions report, forwarded to the Studio on the other side.
  *
- * One server instance with a session id generator keeps `initialize` state
- * across requests, which a single Hermes client needs. The SDK refuses to
- * reuse a stateless transport, so the transport stays stateful on purpose.
+ * Each `initialize` gets its own server and transport, kept by session id.
+ * A client that loses its session, or a relay that never restarted while the
+ * client did, gets a fresh one instead of the SDK's "already initialized"
+ * refusal — the Hermes side must be able to reconnect on its own.
  */
+const SESSION_IDLE_MS = 10 * 60 * 1000;
+const MAX_SESSIONS = 4;
+
+interface McpSession {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- low-level server on purpose
+  readonly server: Server;
+  readonly transport: WebStandardStreamableHTTPServerTransport;
+  lastUsed: number;
+}
+
 export function createMcpHandler(
   connections: Connections,
   passThrough: PassThrough,
 ): {
   handle: (request: Request) => Promise<Response>;
 } {
-  // The tool list follows the connected companions, and McpServer registers
-  // tools once at startup; the low-level server can answer tools/list per call.
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- see above
-  const server = new Server(
-    { name: 'lemon-pairing', version: '0.1.0' },
-    { capabilities: { tools: {} } },
-  );
+  const sessions = new Map<string, McpSession>();
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: advertisedTools(connections),
-  }));
+  function closeSession(session: McpSession): void {
+    void session.transport.close();
+    void session.server.close();
+  }
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const args = isRecord(request.params.arguments)
-      ? request.params.arguments
-      : {};
-
-    // The bridge comes from the plugin, never from the model (threat T7).
-    const bridge = bridgeSchema.safeParse(args[BRIDGE]);
-    if (!bridge.success) {
-      return textResult(
-        'a Studio call needs a paired thread; the Hermes plugin adds _bridge',
-        true,
-      );
+  function evictSessions(): void {
+    const now = Date.now();
+    for (const [id, session] of sessions) {
+      if (now - session.lastUsed < SESSION_IDLE_MS) continue;
+      sessions.delete(id);
+      closeSession(session);
     }
 
-    const candidates = connections.forThread(bridge.data.threadId);
-
-    if (request.params.name === LIST_CONNECTIONS) {
-      return textResult(JSON.stringify(candidates.map(summary)));
+    while (sessions.size > MAX_SESSIONS) {
+      const oldest = [...sessions.entries()].sort(
+        (left, right) => left[1].lastUsed - right[1].lastUsed,
+      )[0];
+      if (oldest === undefined) break;
+      sessions.delete(oldest[0]);
+      closeSession(oldest[1]);
     }
+  }
 
-    const name = request.params.name;
-    if (!isToolAllowed(name)) {
-      return textResult(`the relay does not forward ${name}`, true);
-    }
+  async function openSession(): Promise<{
+    session: McpSession;
+    sessionId: () => string;
+  }> {
+    let sessionId = '';
 
-    const choice = connectionChoiceSchema.safeParse(args[CONNECTION]);
-    if (args[CONNECTION] !== undefined && !choice.success) {
-      return textResult(
-        '_connection must be a connection id from list_connections',
-        true,
-      );
-    }
-
-    const target = chooseConnection(
-      candidates,
-      choice.success ? choice.data : undefined,
-    );
-    if (typeof target === 'string') return textResult(target, true);
-
-    if (!target.tools.some((tool) => tool.name === name)) {
-      return textResult(`${target.label} does not expose ${name}`, true);
-    }
-
-    const forwarded = Object.fromEntries(
-      Object.entries(args).filter(
-        ([key]) => key !== BRIDGE && key !== CONNECTION,
-      ),
+    // The tool list follows the connected companions, and McpServer registers
+    // tools once at startup; the low-level server can answer tools/list per call.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- see above
+    const server = new Server(
+      { name: 'lemon-pairing', version: '0.1.0' },
+      { capabilities: { tools: {} } },
     );
 
-    try {
-      const response = await passThrough.call(target, {
-        jsonrpc: '2.0',
-        id: randomUUID(),
-        method: 'tools/call',
-        params: { name, arguments: forwarded },
-      });
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: advertisedTools(connections),
+    }));
 
-      if (response.error !== undefined) {
-        return textResult(response.error.message, true);
-      }
-      if (!isToolResult(response.result)) {
+    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const args = isRecord(request.params.arguments)
+        ? request.params.arguments
+        : {};
+
+      // The bridge comes from the plugin, never from the model (threat T7).
+      const bridge = bridgeSchema.safeParse(args[BRIDGE]);
+      if (!bridge.success) {
         return textResult(
-          'the Studio returned an unexpected tool result',
+          'a Studio call needs a paired thread; the Hermes plugin adds _bridge',
           true,
         );
       }
-      return response.result;
-    } catch (error) {
-      return textResult(
-        error instanceof Error ? error.message : String(error),
-        true,
+
+      // Ownership is the thread, not the user: one thread may hold Studios
+      // paired by different people, so `userId` is recorded and not routed on.
+      const candidates = connections.forThread(bridge.data.threadId);
+
+      if (request.params.name === LIST_CONNECTIONS) {
+        return textResult(JSON.stringify(candidates.map(summary)));
+      }
+
+      const name = request.params.name;
+      if (!isToolAllowed(name)) {
+        return textResult(`the relay does not forward ${name}`, true);
+      }
+
+      const choice = connectionChoiceSchema.safeParse(args[CONNECTION]);
+      if (args[CONNECTION] !== undefined && !choice.success) {
+        return textResult(
+          '_connection must be a connection id from list_connections',
+          true,
+        );
+      }
+
+      const target = chooseConnection(
+        candidates,
+        choice.success ? choice.data : undefined,
       );
-    }
-  });
+      if (typeof target === 'string') return textResult(target, true);
 
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    enableJsonResponse: true,
-    sessionIdGenerator: () => randomUUID(),
-  });
+      if (!target.tools.some((tool) => tool.name === name)) {
+        return textResult(`${target.label} does not expose ${name}`, true);
+      }
 
-  void server.connect(transport);
+      const forwarded = Object.fromEntries(
+        Object.entries(args).filter(
+          ([key]) => key !== BRIDGE && key !== CONNECTION,
+        ),
+      );
 
-  return { handle: (request) => transport.handleRequest(request) };
+      try {
+        const response = await passThrough.call(target, {
+          jsonrpc: '2.0',
+          id: randomUUID(),
+          method: 'tools/call',
+          params: { name, arguments: forwarded },
+        });
+
+        if (response.error !== undefined) {
+          return textResult(response.error.message, true);
+        }
+        if (!isToolResult(response.result)) {
+          return textResult(
+            'the Studio returned an unexpected tool result',
+            true,
+          );
+        }
+        return response.result;
+      } catch (error) {
+        return textResult(
+          error instanceof Error ? error.message : String(error),
+          true,
+        );
+      }
+    });
+
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      enableJsonResponse: true,
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (id) => {
+        sessionId = id;
+      },
+      onsessionclosed: (id) => {
+        const session = sessions.get(id);
+        if (session === undefined) return;
+        sessions.delete(id);
+        closeSession(session);
+      },
+    });
+
+    const session: McpSession = { server, transport, lastUsed: Date.now() };
+    await server.connect(transport);
+    return { session, sessionId: () => sessionId };
+  }
+
+  return {
+    async handle(request: Request): Promise<Response> {
+      const requested = request.headers.get('mcp-session-id');
+      if (requested !== null) {
+        const session = sessions.get(requested);
+        if (session === undefined) {
+          // The client must initialize again; a 400 here would make the SDK
+          // give up and need a restart of both sides.
+          return new Response(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: null,
+              error: { code: -32000, message: 'unknown session' },
+            }),
+            {
+              status: 404,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
+        }
+
+        session.lastUsed = Date.now();
+        return session.transport.handleRequest(request);
+      }
+
+      const { session, sessionId } = await openSession();
+      const response = await session.transport.handleRequest(request);
+      const id = sessionId();
+      if (id.length === 0) {
+        // Not an initialize (a notification, or a malformed call): nothing to
+        // keep, so the transport does not linger.
+        closeSession(session);
+        return response;
+      }
+
+      session.lastUsed = Date.now();
+      sessions.set(id, session);
+      evictSessions();
+      return response;
+    },
+  };
 }

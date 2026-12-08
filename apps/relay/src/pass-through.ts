@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import {
   isJsonRpcRequest,
+  STUDIO_CALL_TIMEOUT_MS,
   type JsonRpcMessage,
   type JsonRpcRequest,
   type JsonRpcResponse,
 } from '@lemon-pairing/protocol';
 import type { ConnectionSink } from './connections';
 
-/** Matches the companion's own Studio timeout, so neither side gives up first. */
-const DEFAULT_CALL_TIMEOUT_MS = 30_000;
+/**
+ * A single Studio can only work on so much at once. The cap keeps a looping
+ * model from piling up calls, timers and Studio work until the 60 s timeout.
+ */
+export const DEFAULT_MAX_PENDING = 16;
 
 type CallTarget = ConnectionSink & { readonly id: string };
 
@@ -27,15 +31,36 @@ interface PendingCall {
 export class PassThrough {
   readonly #pending = new Map<string, PendingCall>();
   readonly #timeoutMs: number;
+  readonly #maxPending: number;
 
-  constructor(timeoutMs = DEFAULT_CALL_TIMEOUT_MS) {
+  constructor(
+    timeoutMs = STUDIO_CALL_TIMEOUT_MS,
+    maxPending = DEFAULT_MAX_PENDING,
+  ) {
     this.#timeoutMs = timeoutMs;
+    this.#maxPending = maxPending;
+  }
+
+  #countFor(connectionId: string): number {
+    let count = 0;
+    for (const pending of this.#pending.values()) {
+      if (pending.connectionId === connectionId) count += 1;
+    }
+    return count;
   }
 
   call(
     connection: CallTarget,
     message: JsonRpcRequest,
   ): Promise<JsonRpcResponse> {
+    if (this.#countFor(connection.id) >= this.#maxPending) {
+      return Promise.reject(
+        new Error(
+          `this Studio already has ${String(this.#maxPending)} calls in flight; wait for one to finish`,
+        ),
+      );
+    }
+
     const requestId = randomUUID();
 
     return new Promise((resolve, reject) => {

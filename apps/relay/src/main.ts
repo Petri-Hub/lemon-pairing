@@ -113,7 +113,10 @@ const server = Bun.serve<WebSocketData>({
       return mcp.handle(request);
     }
 
-    return httpHandler(request, request.headers.get('x-real-ip') ?? 'unknown');
+    // The socket address, not a client-supplied header: behind a tunnel the
+    // header can be forged and would make the claim limiter useless.
+    const clientKey = bunServer.requestIP(request)?.address ?? 'unknown';
+    return httpHandler(request, clientKey);
   },
   websocket: {
     message(ws, raw) {
