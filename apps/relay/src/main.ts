@@ -98,7 +98,7 @@ const server = Bun.serve<WebSocketData>({
       const token = bearerToken(request);
       const payload =
         token === null ? null : verifyToken(token, config.signingKey);
-      if (payload === null || !config.allowedUsers.includes(payload.userId)) {
+      if (payload === null) {
         return unauthorized();
       }
 

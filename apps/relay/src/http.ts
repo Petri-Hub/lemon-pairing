@@ -124,10 +124,6 @@ export function createHttpHandler(runtime: RelayRuntime): HttpHandler {
       if (!parsed.success) return json(400, { error: 'invalid request' });
 
       const { threadId, userId } = parsed.data;
-      if (!runtime.config.allowedUsers.includes(userId)) {
-        return json(403, { error: 'user is not allowed to pair' });
-      }
-
       const pending = runtime.codes.issue(threadId, userId);
       return json(200, { code: pending.code, expiresAt: pending.expiresAt });
     }
@@ -149,9 +145,6 @@ export function createHttpHandler(runtime: RelayRuntime): HttpHandler {
       const pending = runtime.codes.claim(normalized);
       if (pending === null)
         return json(404, { error: 'pairing code not found' });
-      if (!runtime.config.allowedUsers.includes(pending.userId)) {
-        return json(403, { error: 'user is not allowed to pair' });
-      }
 
       const companionId = requestedId ?? randomUUID();
       const token = signToken(

@@ -12,7 +12,7 @@ If you find a security issue, please tell me privately instead of posting it pub
 - How to reproduce it
 - Any relevant config or logs (make sure to remove passwords, tokens and signing keys first)
 
-This project drives Roblox Studio on someone else's computer, so reports about the pairing page, the signed token, or the relay's allowlist are especially welcome.
+This project drives Roblox Studio on someone else's computer, so reports about the pairing page, the signed token, or the tool allowlist are especially welcome.
 
 ## What happens next
 

@@ -80,6 +80,8 @@ Content-Type: application/json
 
 **2. The relay issues it in memory.** Eight characters from a 32-character alphabet, with `I`, `O`, `0` and `1` removed because people read these aloud and type them by hand. They expire after five minutes and are deleted the moment they are claimed.
 
+Who may run `/pair` is Hermes' decision, made where the command is allowed to run. The relay keeps no user list of its own, so there is one place to change when someone joins or leaves.
+
 ```ts
 // apps/relay/src/pairing-codes.ts, in essence
 issue(threadId, userId) {
@@ -115,7 +117,7 @@ Content-Type: application/json
 }
 ```
 
-**5. The companion stores it and connects.** The token lands in `config.json` under the user's config directory with mode `0600`, written to a temporary file and renamed so an interrupted write cannot leave a half-written pairing. The WebSocket upgrade carries it as `Authorization: Bearer ...`; the relay verifies the signature and checks the user against the allowlist before accepting.
+**5. The companion stores it and connects.** The token lands in `config.json` under the user's config directory with mode `0600`, written to a temporary file and renamed so an interrupted write cannot leave a half-written pairing. The WebSocket upgrade carries it as `Authorization: Bearer ...`; the relay verifies the signature before accepting.
 
 ```json
 // ~/.config/lemon-pairing/config.json (never edited by hand)
@@ -368,6 +370,7 @@ Bun does three jobs here and Node none of them: it serves the relay, it compiles
 │   │   ├── src/http.ts           # /healthz, /pair/*, the attempt limiter
 │   │   ├── src/pairing-codes.ts  # in-memory codes, TTL, single use
 │   │   ├── src/tokens.ts         # HMAC-SHA256, sign and verify
+│   │   ├── test/                 # one file per module, kept out of src/
 │   │   └── Dockerfile            # multi-stage build into a distroless image
 │   ├── companion/
 │   │   ├── src/main.ts           # pairing, reconnect, tool polling
@@ -469,7 +472,6 @@ The relay belongs in the lab, not on a laptop:
 docker run -p 8080:8080 \
   -e LEMON_PAIRING_SIGNING_KEY='<32+ random characters>' \
   -e LEMON_PAIRING_RELAY_TOKEN='<long random token>' \
-  -e LEMON_PAIRING_USERS='discord-id-1,discord-id-2' \
   ghcr.io/petri-hub/lemon-pairing/relay:main
 ```
 
