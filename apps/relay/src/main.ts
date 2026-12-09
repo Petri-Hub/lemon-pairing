@@ -87,6 +87,7 @@ function registerCompanion(
     connectionId: id,
     threadId: companion.threadId,
   });
+  void mcp.notifyToolsChanged();
 }
 
 const server = Bun.serve<WebSocketData>({
@@ -155,6 +156,7 @@ const server = Bun.serve<WebSocketData>({
         connectionId,
         'the companion disconnected before answering',
       );
+      void mcp.notifyToolsChanged();
     },
   },
 });

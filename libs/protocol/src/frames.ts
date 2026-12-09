@@ -3,15 +3,24 @@ import { jsonRpcMessageSchema } from './jsonrpc';
 
 export const PROTOCOL_VERSION = 1;
 
+export const MAX_STUDIO_TOOL_BYTES = 64 * 1024;
+
 /**
- * One tool as the Studio MCP describes it. The relay advertises these to Lemon,
- * so the model sees the real input schema instead of a relay invention.
+ * One tool as the Studio MCP describes it. Extra MCP metadata (such as title,
+ * outputSchema, annotations and _meta) passes through untouched within the size
+ * cap so new Studio MCP fields reach Lemon without protocol changes.
  */
-export const studioToolSchema = z.object({
-  name: z.string().min(1).max(128),
-  description: z.string().max(4096).optional(),
-  inputSchema: z.record(z.string(), z.unknown()).optional(),
-});
+export const studioToolSchema = z
+  .looseObject({
+    name: z.string().min(1).max(128),
+    description: z.string().max(4096).optional(),
+    inputSchema: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine(
+    (tool) =>
+      Buffer.byteLength(JSON.stringify(tool), 'utf8') <= MAX_STUDIO_TOOL_BYTES,
+    { error: 'studio tool definition exceeds size limit' },
+  );
 
 export type StudioTool = z.infer<typeof studioToolSchema>;
 

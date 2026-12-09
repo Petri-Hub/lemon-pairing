@@ -56,10 +56,16 @@ function companion(
 
 interface McpAnswer {
   result?: {
+    capabilities?: {
+      tools?: { listChanged?: boolean };
+    };
     tools?: {
       name: string;
+      title?: string;
       description?: string;
       inputSchema?: Record<string, unknown>;
+      outputSchema?: Record<string, unknown>;
+      annotations?: Record<string, unknown>;
     }[];
     content?: { type: string; text?: string }[];
     isError?: boolean;
@@ -133,6 +139,7 @@ describe('relay MCP surface', () => {
     const answer = await client.initialize();
 
     expect(answer.result).toBeDefined();
+    expect(answer.result?.capabilities?.tools?.listChanged).toBe(true);
     expect(client.session).not.toBe('');
   });
 
@@ -436,5 +443,86 @@ describe('relay MCP surface', () => {
 
     expect(answer.result?.isError).toBe(true);
     expect(text(answer)).toContain('disconnected');
+  });
+
+  it('passes outputSchema and extra tool metadata through untouched', async () => {
+    const connections = new Connections();
+    connections.add(
+      companion({
+        tools: [
+          {
+            ...STUDIO_TOOL,
+            title: 'Execute Luau',
+            outputSchema: {
+              type: 'object',
+              properties: { stdout: { type: 'string' } },
+            },
+            annotations: { openWorldHint: false },
+          },
+        ],
+      }).companion,
+    );
+
+    const client = connect(connections);
+    await client.initialize();
+    const answer = await client.listTools();
+
+    const luau = answer.result?.tools?.find(
+      (tool) => tool.name === 'execute_luau',
+    );
+    expect(luau?.title).toBe('Execute Luau');
+    expect(luau?.outputSchema).toEqual({
+      type: 'object',
+      properties: { stdout: { type: 'string' } },
+    });
+    expect(luau?.annotations).toEqual({ openWorldHint: false });
+  });
+
+  it('notifies live sessions only when the advertised toolset changes', async () => {
+    const connections = new Connections();
+    const mcp = createMcpHandler(connections, new PassThrough());
+    const client = connect(connections, new PassThrough(), mcp);
+
+    await client.initialize();
+
+    const streamResponse = await mcp.handle(
+      new Request('http://relay.test/mcp', {
+        method: 'GET',
+        headers: {
+          accept: 'text/event-stream',
+          'mcp-session-id': client.session,
+        },
+      }),
+    );
+    expect(streamResponse.status).toBe(200);
+    const reader = streamResponse.body?.getReader();
+    expect(reader).toBeDefined();
+    const decoder = new TextDecoder();
+
+    // First Studio adds execute_luau -> notifies
+    connections.add(companion().companion);
+    await expect(mcp.notifyToolsChanged()).resolves.toBe(true);
+    const firstChunk = await reader?.read();
+    expect(decoder.decode(firstChunk?.value)).toContain(
+      'notifications/tools/list_changed',
+    );
+
+    // Second Studio with the exact same tools -> no notification
+    connections.add(companion({ id: 'connection-2' }).companion);
+    await expect(mcp.notifyToolsChanged()).resolves.toBe(false);
+
+    // Dropping one of the two identical Studios -> no notification
+    connections.remove('connection-2');
+    await expect(mcp.notifyToolsChanged()).resolves.toBe(false);
+
+    // Dropping the last Studio removes execute_luau -> notifies
+    connections.remove('connection-1');
+    await expect(mcp.notifyToolsChanged()).resolves.toBe(true);
+    const secondChunk = await reader?.read();
+    expect(decoder.decode(secondChunk?.value)).toContain(
+      'notifications/tools/list_changed',
+    );
+
+    await reader?.cancel();
   });
 });

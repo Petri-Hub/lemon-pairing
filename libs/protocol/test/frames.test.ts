@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_FRAME_BYTES,
+  MAX_STUDIO_TOOL_BYTES,
   PROTOCOL_VERSION,
   parseCompanionFrame,
   parseRelayFrame,
@@ -54,6 +55,58 @@ describe('frames', () => {
         ],
       },
     });
+  });
+
+  it('preserves extra MCP tool metadata such as outputSchema and annotations', () => {
+    const parsed = parseCompanionFrame(
+      JSON.stringify(
+        hello([
+          {
+            name: 'execute_luau',
+            title: 'Execute Luau',
+            description: 'Run a read-only snippet',
+            inputSchema: { type: 'object', properties: {} },
+            outputSchema: {
+              type: 'object',
+              properties: { ok: { type: 'boolean' } },
+            },
+            annotations: { readOnlyHint: false },
+          },
+        ]),
+      ),
+    );
+
+    expect(parsed).toMatchObject({
+      type: 'hello',
+      studio: {
+        tools: [
+          {
+            name: 'execute_luau',
+            title: 'Execute Luau',
+            outputSchema: {
+              type: 'object',
+              properties: { ok: { type: 'boolean' } },
+            },
+            annotations: { readOnlyHint: false },
+          },
+        ],
+      },
+    });
+  });
+
+  it('drops a hello whose tool definition exceeds the per-tool size cap', () => {
+    const parsed = parseCompanionFrame(
+      JSON.stringify(
+        hello([
+          {
+            name: 'execute_luau',
+            outputSchema: { blob: 'x'.repeat(MAX_STUDIO_TOOL_BYTES) },
+          },
+        ]),
+      ),
+    );
+
+    expect(parsed).toBeNull();
   });
 
   it('drops a hello whose tool has no name', () => {

@@ -94,10 +94,7 @@ function advertisedTools(connections: Connections): Tool[] {
       inputSchema: routingSchema(undefined, false),
     },
     ...[...byName.values()].map((tool) => ({
-      name: tool.name,
-      ...(tool.description === undefined
-        ? {}
-        : { description: tool.description }),
+      ...tool,
       inputSchema: routingSchema(tool.inputSchema, true),
     })),
   ];
@@ -162,8 +159,10 @@ export function createMcpHandler(
   passThrough: PassThrough,
 ): {
   handle: (request: Request) => Promise<Response>;
+  notifyToolsChanged: () => Promise<boolean>;
 } {
   const sessions = new Map<string, McpSession>();
+  let lastToolsFingerprint = JSON.stringify(advertisedTools(connections));
 
   function closeSession(session: McpSession): void {
     void session.transport.close();
@@ -199,7 +198,7 @@ export function createMcpHandler(
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- see above
     const server = new Server(
       { name: 'lemon-pairing', version: '0.1.0' },
-      { capabilities: { tools: {} } },
+      { capabilities: { tools: { listChanged: true } } },
     );
 
     server.setRequestHandler(ListToolsRequestSchema, () => ({
@@ -341,6 +340,18 @@ export function createMcpHandler(
       sessions.set(id, session);
       evictSessions();
       return response;
+    },
+    async notifyToolsChanged(): Promise<boolean> {
+      const fingerprint = JSON.stringify(advertisedTools(connections));
+      if (fingerprint === lastToolsFingerprint) return false;
+      lastToolsFingerprint = fingerprint;
+
+      await Promise.allSettled(
+        [...sessions.values()].map((session) =>
+          session.server.sendToolListChanged(),
+        ),
+      );
+      return true;
     },
   };
 }
