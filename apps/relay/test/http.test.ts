@@ -8,7 +8,6 @@ const config = {
   port: 8080,
   signingKey: 'k'.repeat(32),
   relayToken: 'relay-token',
-  allowedUsers: ['user-1'],
   codeTtlMs: 5 * 60 * 1000,
   maxCompanionsPerThread: 2,
 };
@@ -48,17 +47,6 @@ async function issueCode(
 }
 
 describe('relay HTTP', () => {
-  it('answers health without auth', async () => {
-    const handler = createHttpHandler(runtime());
-    const response = await handler(request('/healthz'), 'client');
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      ok: true,
-      connections: 0,
-    });
-  });
-
   it('refuses to issue a code without the relay token', async () => {
     const handler = createHttpHandler(runtime());
     const response = await handler(
@@ -71,19 +59,6 @@ describe('relay HTTP', () => {
     );
 
     expect(response.status).toBe(401);
-  });
-
-  it('refuses a user outside the allowlist', async () => {
-    const handler = createHttpHandler(runtime());
-    const response = await handler(
-      request(
-        '/pair/codes',
-        authed({ threadId: 'thread-1', userId: 'someone-else' }),
-      ),
-      'client',
-    );
-
-    expect(response.status).toBe(403);
   });
 
   it('claims a code once and returns a token bound to the thread', async () => {

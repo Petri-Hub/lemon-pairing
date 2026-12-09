@@ -10,7 +10,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['apps/relay/src/**/*.test.ts'],
+    include: ['apps/relay/test/**/*.test.ts'],
     environment: 'node',
   },
 });
