@@ -49,12 +49,21 @@ def request_code(
     return _pairing_code(body)
 
 
+def _profile_secret(name: str) -> str:
+    """Read a profile-scoped .env variable in Hermes' multiplexed gateway."""
+    try:
+        from agent.secret_scope import get_secret
+    except ImportError:
+        return os.environ.get(name, "").strip()
+    return (get_secret(name) or "").strip()
+
+
 def _relay_settings(url: str | None, token: str | None) -> tuple[str, str]:
-    relay_url = (url or os.environ.get("LEMON_PAIRING_RELAY_URL", "")).rstrip("/")
+    relay_url = (url or _profile_secret("LEMON_PAIRING_RELAY_URL")).rstrip("/")
     if not relay_url:
         raise RuntimeError("LEMON_PAIRING_RELAY_URL is not set")
 
-    relay_token = token or os.environ.get("LEMON_PAIRING_RELAY_TOKEN", "")
+    relay_token = token or _profile_secret("LEMON_PAIRING_RELAY_TOKEN")
     if not relay_token:
         raise RuntimeError("LEMON_PAIRING_RELAY_TOKEN is not set")
 
