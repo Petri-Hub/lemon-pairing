@@ -96,30 +96,55 @@ def _pairing_code(body: Any) -> str:
     return code
 
 
+def _session_env(name: str) -> str:
+    """Read Hermes' task-local session ContextVar, falling back to os.environ."""
+    try:
+        from gateway.session_context import get_session_env
+    except ImportError:
+        return os.environ.get(name, "")
+    return get_session_env(name, "")
+
+
 def bridge_context() -> dict[str, str] | None:
-    thread_id = os.environ.get("HERMES_SESSION_THREAD_ID", "")
-    user_id = os.environ.get("HERMES_SESSION_USER_ID", "")
+    thread_id = _session_env("HERMES_SESSION_THREAD_ID") or _session_env("HERMES_SESSION_CHAT_ID")
+    user_id = _session_env("HERMES_SESSION_ACTOR_ID") or _session_env("HERMES_SESSION_USER_ID")
     if not thread_id or not user_id:
         return None
     return {"threadId": thread_id, "userId": user_id}
 
 
-def stamp(tool_name: str, arguments: dict[str, Any], **_kwargs: Any) -> dict[str, Any] | None:
+def stamp(
+    tool_name: str,
+    args: dict[str, Any] | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any] | None:
     """Overwrite whatever the model sent: the context comes from the session."""
     if not tool_name.startswith(STUDIO_TOOL_PREFIX):
         return None
 
     context = bridge_context()
     if context is None:
-        return {"action": "deny", "reason": "a Studio call needs a paired thread"}
+        return {"action": "block", "message": "a Studio call needs a paired thread"}
 
-    return {"action": "modify", "args": {**arguments, "_bridge": context}}
+    return {"action": "modify", "args": {**(args or {}), "_bridge": context}}
 
 
-def pair_command(ctx: Any, _args: str = "") -> str:
-    thread_id = ctx.session.thread_id
-    user_id = ctx.session.user_id
-    return build_reply(request_code(thread_id, user_id))
+def pair_command(_raw_args: str = "", *, source: Any = None, **_context: Any) -> str:
+    thread_id = (
+        getattr(source, "thread_id", None)
+        or getattr(source, "chat_id", None)
+        or _session_env("HERMES_SESSION_THREAD_ID")
+        or _session_env("HERMES_SESSION_CHAT_ID")
+    )
+    user_id = (
+        getattr(source, "user_id", None)
+        or _session_env("HERMES_SESSION_ACTOR_ID")
+        or _session_env("HERMES_SESSION_USER_ID")
+    )
+    if not thread_id or not user_id:
+        return "Run /pair from a Discord thread or channel so I know where to attach Studio."
+
+    return build_reply(request_code(str(thread_id), str(user_id)))
 
 
 def register(ctx: Any) -> None:

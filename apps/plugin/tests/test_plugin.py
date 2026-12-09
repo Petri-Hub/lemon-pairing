@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from types import SimpleNamespace
 from unittest import mock
 
-from lemon_pairing import build_link, build_reply, request_code, stamp
+from lemon_pairing import build_link, build_reply, pair_command, register, request_code, stamp
 
 
 def test_link_keeps_the_code_out_of_the_query_string() -> None:
@@ -83,11 +84,78 @@ def test_stamp_leaves_other_tools_alone() -> None:
     assert stamp("read_file", {"path": "/etc/hosts"}) is None
 
 
-def test_stamp_denies_a_studio_call_without_a_session(monkeypatch) -> None:
+def test_stamp_blocks_a_studio_call_without_a_session(monkeypatch) -> None:
     monkeypatch.delenv("HERMES_SESSION_THREAD_ID", raising=False)
+    monkeypatch.delenv("HERMES_SESSION_CHAT_ID", raising=False)
+    monkeypatch.delenv("HERMES_SESSION_ACTOR_ID", raising=False)
     monkeypatch.delenv("HERMES_SESSION_USER_ID", raising=False)
 
-    assert stamp("mcp__studio__screen_capture", {}) == {
-        "action": "deny",
-        "reason": "a Studio call needs a paired thread",
+    assert stamp(tool_name="mcp__studio__screen_capture", args={}) == {
+        "action": "block",
+        "message": "a Studio call needs a paired thread",
     }
+
+
+def test_stamp_accepts_hermes_keyword_args_and_chat_actor_fallbacks(monkeypatch) -> None:
+    monkeypatch.delenv("HERMES_SESSION_THREAD_ID", raising=False)
+    monkeypatch.setenv("HERMES_SESSION_CHAT_ID", "channel-9")
+    monkeypatch.setenv("HERMES_SESSION_ACTOR_ID", "actor-7")
+    monkeypatch.delenv("HERMES_SESSION_USER_ID", raising=False)
+
+    assert stamp(
+        tool_name="mcp__studio__execute_luau",
+        args={"code": "return 1"},
+        session_id="sess-1",
+    ) == {
+        "action": "modify",
+        "args": {
+            "code": "return 1",
+            "_bridge": {"threadId": "channel-9", "userId": "actor-7"},
+        },
+    }
+
+
+def test_pair_command_uses_hermes_source_thread_and_user(monkeypatch) -> None:
+    monkeypatch.setenv("LEMON_PAIRING_RELAY_URL", "http://relay:8080")
+    monkeypatch.setenv("LEMON_PAIRING_RELAY_TOKEN", "relay-token")
+    source = SimpleNamespace(thread_id="thread-42", chat_id="thread-42", user_id="user-9")
+
+    with mock.patch("lemon_pairing.request_code", return_value="ABCD-EFGH") as req:
+        reply = pair_command("", source=source, session_id="sess-1", platform="discord")
+
+    req.assert_called_once_with("thread-42", "user-9")
+    assert "http://127.0.0.1:2938/#ABCDEFGH" in reply
+
+
+def test_pair_command_falls_back_to_chat_id_when_not_in_a_thread() -> None:
+    source = SimpleNamespace(thread_id=None, chat_id="channel-5", user_id="user-9")
+
+    with mock.patch("lemon_pairing.request_code", return_value="WXYZ-2345") as req:
+        reply = pair_command("", source=source)
+
+    req.assert_called_once_with("channel-5", "user-9")
+    assert "http://127.0.0.1:2938/#WXYZ2345" in reply
+
+
+def test_pair_command_refuses_outside_a_chat_session(monkeypatch) -> None:
+    for var in (
+        "HERMES_SESSION_THREAD_ID",
+        "HERMES_SESSION_CHAT_ID",
+        "HERMES_SESSION_ACTOR_ID",
+        "HERMES_SESSION_USER_ID",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    reply = pair_command("", source=None, platform="cli")
+
+    assert "Discord" in reply
+
+
+def test_register_wires_pair_command_and_pre_tool_call_hook() -> None:
+    ctx = mock.MagicMock()
+
+    register(ctx)
+
+    ctx.register_command.assert_called_once()
+    assert ctx.register_command.call_args.args[:2] == ("pair", pair_command)
+    ctx.register_hook.assert_called_once_with("pre_tool_call", stamp)
