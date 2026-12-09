@@ -1,4 +1,12 @@
 name: lemon-pairing
 version: 0.1.0
 description: Pair this thread with a remote Roblox Studio.
-entry: lemon_pairing
+provides_hooks:
+  - pre_tool_call
+requires_env:
+  - name: LEMON_PAIRING_RELAY_URL
+    description: 'Internal URL of the lemon-pairing relay (e.g. http://lemon-pairing:8080)'
+    secret: false
+  - name: LEMON_PAIRING_RELAY_TOKEN
+    description: 'Bearer token shared with the lemon-pairing relay'
+    secret: true
