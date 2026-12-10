@@ -27,6 +27,20 @@ describe('frames', () => {
     expect(parsed?.type).toBe('hello');
   });
 
+  it('accepts a hello frame with an optional companionVersion', () => {
+    const parsed = parseCompanionFrame(
+      JSON.stringify({
+        ...hello([{ name: 'screen_capture' }]),
+        companionVersion: '0.2.0',
+      }),
+    );
+
+    expect(parsed).toMatchObject({
+      type: 'hello',
+      companionVersion: '0.2.0',
+    });
+  });
+
   it('accepts a hello that carries full tool definitions', () => {
     const parsed = parseCompanionFrame(
       JSON.stringify(

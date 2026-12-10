@@ -217,7 +217,7 @@ describe('relay MCP surface', () => {
 
   it('lists only the connections of the calling thread', async () => {
     const connections = new Connections();
-    connections.add(companion().companion);
+    connections.add(companion({ companionVersion: '0.2.0' }).companion);
     connections.add(
       companion({ id: 'connection-2', threadId: 'thread-2' }).companion,
     );
@@ -230,9 +230,11 @@ describe('relay MCP surface', () => {
 
     const listed = JSON.parse(text(answer)) as {
       id: string;
+      companionVersion?: string;
       tools: string[];
     }[];
     expect(listed.map((entry) => entry.id)).toEqual(['connection-1']);
+    expect(listed[0]?.companionVersion).toBe('0.2.0');
     expect(listed[0]?.tools).toEqual(['execute_luau']);
   });
 

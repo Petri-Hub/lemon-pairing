@@ -107,6 +107,9 @@ function summary(companion: RegisteredCompanion): Record<string, unknown> {
     threadId: companion.threadId,
     userId: companion.userId,
     platform: companion.platform,
+    ...(companion.companionVersion === undefined
+      ? {}
+      : { companionVersion: companion.companionVersion }),
     tools: companion.tools.map((tool) => tool.name),
   };
 }
