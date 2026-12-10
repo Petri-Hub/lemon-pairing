@@ -5,18 +5,32 @@ import urllib.request
 from types import SimpleNamespace
 from unittest import mock
 
-from lemon_pairing import build_link, build_reply, pair_command, register, request_code, stamp
+from lemon_pairing import (
+    DOWNLOAD_URL,
+    build_link,
+    build_reply,
+    pair_command,
+    register,
+    request_code,
+    stamp,
+)
 
 
 def test_link_keeps_the_code_out_of_the_query_string() -> None:
     assert build_link("ABCD-EFGH") == "http://127.0.0.1:2938/#ABCDEFGH"
 
 
-def test_reply_mentions_the_link_and_expiry() -> None:
+def test_reply_shows_the_code_download_link_and_expiry() -> None:
     reply = build_reply("ABCD-EFGH")
 
-    assert "127.0.0.1:2938" in reply
-    assert "5 minutes" in reply
+    assert "`ABCD-EFGH`" in reply
+    assert DOWNLOAD_URL in reply
+    assert "127.0.0.1:2938/#ABCDEFGH" in reply
+    assert "5 minutos" in reply
+
+
+def test_reply_uses_the_singular_for_one_minute() -> None:
+    assert "1 minuto." in build_reply("ABCD-EFGH", expires_minutes=1)
 
 
 def test_request_code_posts_the_thread_and_user_with_the_token() -> None:

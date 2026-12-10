@@ -1,9 +1,9 @@
 """Hermes plugin for Lemon's remote Roblox Studio pairing.
 
 The plugin holds no connection logic. It asks the relay for a one-time code,
-replies with the local pairing page, and stamps every Studio MCP call with the
-thread and user that asked for it, so the relay can refuse a call that has no
-stamp (threat T7).
+replies with the code, the download link and the local pairing page, and
+stamps every Studio MCP call with the thread and user that asked for it, so the
+relay can refuse a call that has no stamp (threat T7).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any
 # at the page the companion serves on the person's own computer.
 PAGE_PORT = 2938
 STUDIO_TOOL_PREFIX = "mcp__studio__"
+DOWNLOAD_URL = "https://github.com/Petri-Hub/lemon-pairing/releases/latest"
 
 
 def build_link(code: str) -> str:
@@ -26,10 +27,14 @@ def build_link(code: str) -> str:
 
 
 def build_reply(code: str, expires_minutes: int = 5) -> str:
+    """The group speaks Portuguese, so the reply does too."""
+    minutes = "1 minuto" if expires_minutes == 1 else f"{expires_minutes} minutos"
     return (
-        "Open this on the computer running Roblox Studio:\n"
-        f"{build_link(code)}\n\n"
-        f"Paste the code and press Allow. It works once and expires in {expires_minutes} minutes."
+        "Para conectar este chat ao Roblox Studio, use o computador onde o Studio está aberto:\n\n"
+        f"1. Instale o Lemon Pairing, se ainda não tiver: {DOWNLOAD_URL}\n"
+        f"2. No app, clique em Conectar um chat e cole o código `{code}`\n\n"
+        f"Com o app aberto, este link já preenche o código: {build_link(code)}\n\n"
+        f"O código funciona uma vez e expira em {minutes}."
     )
 
 
@@ -151,7 +156,9 @@ def pair_command(_raw_args: str = "", *, source: Any = None, **_context: Any) ->
         or _session_env("HERMES_SESSION_USER_ID")
     )
     if not thread_id or not user_id:
-        return "Run /pair from a Discord thread or channel so I know where to attach Studio."
+        return (
+            "Use /pair em um chat do Discord ou do Telegram para eu saber onde conectar o Studio."
+        )
 
     return build_reply(request_code(str(thread_id), str(user_id)))
 
