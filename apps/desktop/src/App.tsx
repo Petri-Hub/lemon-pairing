@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { ConfettiBurst } from './components/ConfettiBurst';
 import { HomeView } from './components/HomeView';
+import { OnboardingView } from './components/OnboardingView';
 import { PairView } from './components/PairView';
 import { SettingsView } from './components/SettingsView';
 import { TitleBar } from './components/TitleBar';
+import { I18nProvider, useI18n, type LanguagePreference } from './i18n';
 import {
   checkUpdate,
+  completeOnboarding,
   getAutostart,
   getDiagnosticsText,
   getSnapshot,
@@ -16,6 +19,8 @@ import {
   reconnectAll,
   restartApp,
   setAutostart,
+  setLanguage,
+  setProfileName,
   toggleThread,
   unpairThread,
   updateSettings,
@@ -24,8 +29,14 @@ import {
 
 type ActiveView = 'home' | 'pair' | 'settings';
 
-export function App() {
-  const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
+function AppShell({
+  snapshot,
+  onRefresh,
+}: {
+  snapshot: AppSnapshot | null;
+  onRefresh: () => Promise<void>;
+}) {
+  const { t } = useI18n();
   const [view, setView] = useState<ActiveView>('home');
   const [autostart, setAutostartState] = useState(true);
   const [confettiCount, setConfettiCount] = useState(0);
@@ -47,63 +58,64 @@ export function App() {
     }, 3000);
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const next = await getSnapshot();
-      setSnapshot(next);
-    } catch {
-      // ignore transient startup IPC errors
-    }
-  }, []);
-
   useEffect(() => {
-    void refresh();
     void getAutostart().then(setAutostartState);
 
-    let unlistenState: (() => void) | undefined;
     let unlistenPair: (() => void) | undefined;
-
-    void onStateChanged(() => {
-      void refresh();
-    }).then((fn) => {
-      unlistenState = fn;
-    });
-
     void onPairingSucceeded(() => {
       setConfettiCount((c) => c + 1);
       setView('home');
-      showToast('Connected to Lemon!');
-      void refresh();
+      showToast(t.toast.connected);
+      void onRefresh();
     }).then((fn) => {
       unlistenPair = fn;
     });
 
     return () => {
-      unlistenState?.();
       unlistenPair?.();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
     };
-  }, [refresh, showToast]);
+  }, [onRefresh, showToast, t.toast.connected]);
 
-  const handlePair = async (code: string, label: string) => {
-    await pairWithCode(code, label);
+  const handleCompleteOnboarding = async (
+    name: string,
+    openPairAfter: boolean,
+  ) => {
+    await completeOnboarding(name);
+    await onRefresh();
+    setView(openPairAfter ? 'pair' : 'home');
+  };
+
+  const handleSaveProfileName = async (name: string) => {
+    await setProfileName(name);
+    showToast(t.toast.profileSaved);
+    await onRefresh();
+  };
+
+  const handleChangeLanguage = async (pref: LanguagePreference) => {
+    await setLanguage(pref === 'auto' ? null : pref);
+    await onRefresh();
+  };
+
+  const handlePair = async (code: string) => {
+    await pairWithCode(code);
     setConfettiCount((c) => c + 1);
     setView('home');
-    showToast('Connected to Lemon!');
-    await refresh();
+    showToast(t.toast.connected);
+    await onRefresh();
   };
 
   const handleToggleThread = async (id: string, enabled: boolean) => {
     await toggleThread(id, enabled);
-    await refresh();
+    await onRefresh();
   };
 
   const handleUnpairThread = async (id: string) => {
     await unpairThread(id);
-    showToast('Chat disconnected');
-    await refresh();
+    showToast(t.toast.disconnected);
+    await onRefresh();
   };
 
   const handleToggleAutostart = async () => {
@@ -113,8 +125,8 @@ export function App() {
 
   const handleReconnect = async () => {
     await reconnectAll();
-    showToast('Connection refreshed');
-    await refresh();
+    showToast(t.toast.refreshed);
+    await onRefresh();
   };
 
   const handleSaveSettings = async (
@@ -122,13 +134,13 @@ export function App() {
     studioOverride: string,
   ) => {
     await updateSettings(relayUrl, studioOverride);
-    await refresh();
+    await onRefresh();
   };
 
   const handleCopyDiagnostics = async () => {
     const text = await getDiagnosticsText();
     await navigator.clipboard.writeText(text);
-    showToast('Support report copied');
+    showToast(t.toast.reportCopied);
   };
 
   const handleCheckOrInstallUpdate = async () => {
@@ -139,7 +151,7 @@ export function App() {
         await restartApp();
       } catch (err) {
         setUpdateState('idle');
-        showToast(err instanceof Error ? err.message : 'Update failed');
+        showToast(err instanceof Error ? err.message : t.toast.updateFailed);
       }
       return;
     }
@@ -150,45 +162,54 @@ export function App() {
       if (update) {
         setPendingUpdate(update);
         setUpdateState('available');
-        showToast(`Version ${update.version} is ready`);
+        showToast(t.toast.updateReady(update.version));
       } else {
         setUpdateState('latest');
-        showToast('You are up to date');
+        showToast(t.toast.upToDate);
       }
     } catch {
       setUpdateState('idle');
-      showToast('Could not check for updates');
+      showToast(t.toast.updateCheckFailed);
     }
   };
 
+  const needsOnboarding = snapshot !== null && !snapshot.onboardingCompleted;
+  const showBottomNav =
+    !needsOnboarding && view !== 'pair' && snapshot !== null;
+
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden border border-[#171715]/[0.1] bg-[#F6F5F0] text-[#171715]">
+    <div className="relative flex h-full w-full flex-col overflow-hidden rounded-[24px] border border-[#171715]/[0.12] bg-[#F6F5F0] text-[#171715]">
       <ConfettiBurst trigger={confettiCount} />
 
       <TitleBar />
 
-      {/* Subtle status toast */}
       {toast && (
         <div
           role="status"
-          className="pointer-events-none fixed top-12 left-1/2 z-40 -translate-x-1/2 rounded-full bg-[#171715] px-3.5 py-1.5 text-[12px] font-medium text-white shadow-md"
+          className="pointer-events-none fixed top-12 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#171715] px-3.5 py-1.5 text-[12px] font-medium text-white shadow-md"
         >
           {toast}
         </div>
       )}
 
-      {/* Main scrollable content */}
       <main
         className={`flex-1 overflow-y-auto px-5 pt-1 ${
-          view === 'pair' ? 'pb-6' : 'pb-24'
+          showBottomNav ? 'pb-24' : 'pb-6'
         }`}
       >
         {snapshot === null ? (
           <div className="flex h-full items-center justify-center text-[13px] text-[#8E8C84]">
-            Starting Lemon…
+            {t.app.starting}
           </div>
+        ) : needsOnboarding ? (
+          <OnboardingView
+            osName={snapshot.osName}
+            initialName={snapshot.profileName}
+            onComplete={handleCompleteOnboarding}
+          />
         ) : view === 'pair' ? (
           <PairView
+            machineLabel={snapshot.machineLabel}
             onPair={handlePair}
             onBack={() => {
               setView('home');
@@ -200,6 +221,8 @@ export function App() {
             autostart={autostart}
             updateState={updateState}
             updateVersion={pendingUpdate?.version ?? null}
+            onSaveProfileName={handleSaveProfileName}
+            onChangeLanguage={handleChangeLanguage}
             onToggleAutostart={handleToggleAutostart}
             onCheckOrInstallUpdate={handleCheckOrInstallUpdate}
             onReconnect={handleReconnect}
@@ -219,9 +242,8 @@ export function App() {
         )}
       </main>
 
-      {/* Bottom Floating Segmented Pill Navigation (Ref #3 pattern) */}
-      {view !== 'pair' && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-[#F6F5F0] via-[#F6F5F0]/90 to-transparent pt-6 pb-4">
+      {showBottomNav && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center rounded-b-[24px] bg-gradient-to-t from-[#F6F5F0] via-[#F6F5F0]/90 to-transparent pt-6 pb-4">
           <nav
             aria-label="Primary"
             className="pointer-events-auto inline-flex items-center rounded-full bg-[#171715] p-1 shadow-[0_8px_24px_rgba(23,23,21,0.18)]"
@@ -237,7 +259,7 @@ export function App() {
                   : 'text-[#B5B3AB] hover:text-white'
               }`}
             >
-              Home
+              {t.app.navHome}
             </button>
             <button
               type="button"
@@ -250,11 +272,45 @@ export function App() {
                   : 'text-[#B5B3AB] hover:text-white'
               }`}
             >
-              Settings
+              {t.app.navSettings}
             </button>
           </nav>
         </div>
       )}
     </div>
+  );
+}
+
+export function App() {
+  const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await getSnapshot();
+      setSnapshot(next);
+    } catch {
+      // ignore transient startup IPC errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+
+    let unlistenState: (() => void) | undefined;
+    void onStateChanged(() => {
+      void refresh();
+    }).then((fn) => {
+      unlistenState = fn;
+    });
+
+    return () => {
+      unlistenState?.();
+    };
+  }, [refresh]);
+
+  return (
+    <I18nProvider savedLanguage={snapshot?.language ?? null}>
+      <AppShell snapshot={snapshot} onRefresh={refresh} />
+    </I18nProvider>
   );
 }

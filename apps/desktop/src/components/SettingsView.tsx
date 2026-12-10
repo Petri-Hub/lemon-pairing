@@ -9,6 +9,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
+import { useI18n, type LanguagePreference } from '../i18n';
 import {
   getMetrics,
   type AppSnapshot,
@@ -20,6 +21,8 @@ interface SettingsViewProps {
   autostart: boolean;
   updateState: 'idle' | 'checking' | 'latest' | 'available' | 'installing';
   updateVersion: string | null;
+  onSaveProfileName: (name: string) => Promise<void>;
+  onChangeLanguage: (pref: LanguagePreference) => Promise<void>;
   onToggleAutostart: () => Promise<void>;
   onCheckOrInstallUpdate: () => Promise<void>;
   onReconnect: () => Promise<void>;
@@ -28,53 +31,19 @@ interface SettingsViewProps {
   onCopyDiagnostics: () => Promise<void>;
 }
 
-const CAPABILITIES: readonly { id: string; label: string; detail: string }[] = [
-  {
-    id: 'screen_capture',
-    label: 'Take screenshots',
-    detail: 'See what is on screen in Studio',
-  },
-  {
-    id: 'start_stop_play',
-    label: 'Start & stop playtest',
-    detail: 'Run and stop local test sessions',
-  },
-  {
-    id: 'character_navigation',
-    label: 'Move character',
-    detail: 'Walk around to test gameplay',
-  },
-  {
-    id: 'get_studio_state',
-    label: 'Check Studio status',
-    detail: 'Know if editing or playtesting',
-  },
-  {
-    id: 'get_console_output',
-    label: 'Read output log',
-    detail: 'Spot errors and print messages',
-  },
-  {
-    id: 'inspect_instance',
-    label: 'Inspect objects',
-    detail: 'View parts and properties in the scene',
-  },
-  {
-    id: 'script_read',
-    label: 'Read scripts',
-    detail: 'Inspect Luau code in the place',
-  },
-  {
-    id: 'execute_luau',
-    label: 'Run test snippets',
-    detail: 'Check game state during playtests',
-  },
-  {
-    id: 'list_roblox_studios',
-    label: 'Find open Studios',
-    detail: 'Pick the active Studio window',
-  },
-];
+const CAPABILITY_IDS = [
+  'screen_capture',
+  'start_stop_play',
+  'character_navigation',
+  'get_studio_state',
+  'get_console_output',
+  'inspect_instance',
+  'script_read',
+  'execute_luau',
+  'list_roblox_studios',
+] as const;
+
+const MAX_NAME_LEN = 24;
 
 function formatUptime(seconds: number): string {
   if (seconds < 60) return `${String(seconds)}s`;
@@ -90,6 +59,8 @@ export function SettingsView({
   autostart,
   updateState,
   updateVersion,
+  onSaveProfileName,
+  onChangeLanguage,
   onToggleAutostart,
   onCheckOrInstallUpdate,
   onReconnect,
@@ -97,10 +68,14 @@ export function SettingsView({
   onSaveSettings,
   onCopyDiagnostics,
 }: SettingsViewProps) {
+  const { t } = useI18n();
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
+  const [profileName, setProfileName] = useState(snapshot.profileName ?? '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [relayUrl, setRelayUrl] = useState(snapshot.relayUrl);
   const [studioOverride, setStudioOverride] = useState(
     snapshot.studioMcpOverride ?? '',
@@ -109,7 +84,13 @@ export function SettingsView({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Poll lightweight RAM/CPU only when Troubleshooting is actively open.
+  const currentLangPref: LanguagePreference =
+    snapshot.language === 'en'
+      ? 'en'
+      : snapshot.language === 'pt-BR'
+        ? 'pt-BR'
+        : 'auto';
+
   useEffect(() => {
     if (!advancedOpen) return;
     let active = true;
@@ -130,6 +111,19 @@ export function SettingsView({
     };
   }, [advancedOpen]);
 
+  const handleProfileSave = async (event: SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setProfileError(null);
+    setSavingProfile(true);
+    try {
+      await onSaveProfileName(profileName);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleReconnect = async () => {
     setReconnecting(true);
     try {
@@ -145,7 +139,7 @@ export function SettingsView({
     setSaveMessage(null);
     try {
       await onSaveSettings(relayUrl, studioOverride);
-      setSaveMessage('Saved.');
+      setSaveMessage(t.settings.saved);
     } catch (err) {
       setSaveMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -162,26 +156,123 @@ export function SettingsView({
   };
 
   const activeTools = new Set(snapshot.studio.toolNames);
+  const profileDirty = profileName.trim() !== (snapshot.profileName ?? '');
 
   return (
     <div className="space-y-6">
       <h1 className="px-0.5 text-[20px] font-bold tracking-[-0.03em] text-[#171715]">
-        Settings
+        {t.settings.title}
       </h1>
+
+      {/* Profile / Computer Identity */}
+      <section className="space-y-2">
+        <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
+          {t.settings.sectionProfile}
+        </h2>
+        <form
+          onSubmit={(event) => {
+            void handleProfileSave(event);
+          }}
+          className="space-y-2.5 rounded-[20px] bg-white px-4 py-3.5 ring-1 ring-[#171715]/[0.06]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="settings-profile-name"
+              className="text-[13px] font-medium text-[#171715]"
+            >
+              {t.settings.profileNameLabel}
+            </label>
+            <span className="text-[11px] tabular-nums text-[#9A9890]">
+              {profileName.trim().length}/{MAX_NAME_LEN}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              id="settings-profile-name"
+              type="text"
+              value={profileName}
+              maxLength={MAX_NAME_LEN}
+              onChange={(event) => {
+                setProfileName(event.target.value.slice(0, MAX_NAME_LEN));
+                if (profileError) setProfileError(null);
+              }}
+              placeholder={t.onboarding.namePlaceholder}
+              className="min-w-0 flex-1 rounded-xl border border-[#171715]/[0.1] bg-[#FAF9F6] px-3 py-2 text-[13.5px] font-medium text-[#171715] focus:border-[#171715]/40 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={
+                savingProfile ||
+                !profileDirty ||
+                profileName.trim().length === 0
+              }
+              className="shrink-0 rounded-full bg-[#171715] px-4 py-2 text-[12px] font-semibold text-white transition hover:bg-[#2C2C28] disabled:bg-[#E7E5DE] disabled:text-[#9A9890]"
+            >
+              {savingProfile
+                ? t.settings.profileSaving
+                : t.settings.profileSave}
+            </button>
+          </div>
+          {profileError ? (
+            <p className="text-[12px] text-[#C93B2B]">{profileError}</p>
+          ) : (
+            <p className="text-[11.5px] text-[#8E8C84]">
+              {t.settings.machineLabelCaption(snapshot.machineLabel)}
+            </p>
+          )}
+        </form>
+      </section>
 
       {/* General */}
       <section className="space-y-2">
         <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
-          General
+          {t.settings.sectionGeneral}
         </h2>
         <div className="divide-y divide-[#171715]/[0.07] rounded-[20px] bg-white ring-1 ring-[#171715]/[0.06]">
+          {/* Language */}
+          <div className="space-y-2.5 px-4 py-3.5">
+            <div>
+              <div className="text-[14px] font-medium text-[#171715]">
+                {t.settings.languageLabel}
+              </div>
+              <div className="text-[12px] text-[#7A7871]">
+                {t.settings.languageHint}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1 rounded-full bg-[#F0EFEA] p-1">
+              {(
+                [
+                  ['auto', t.settings.languageAuto],
+                  ['en', t.settings.languageEn],
+                  ['pt-BR', t.settings.languagePt],
+                ] as const
+              ).map(([pref, label]) => (
+                <button
+                  key={pref}
+                  type="button"
+                  onClick={() => {
+                    void onChangeLanguage(pref);
+                  }}
+                  className={`rounded-full py-1.5 text-[12px] font-semibold transition ${
+                    currentLangPref === pref
+                      ? 'bg-white text-[#171715] shadow-xs'
+                      : 'text-[#6B6A64] hover:text-[#171715]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Start at login */}
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-[#171715]">
-                Start at login
+                {t.settings.startAtLogin}
               </div>
               <div className="text-[12px] text-[#7A7871]">
-                Run quietly in the tray when you turn on your PC
+                {t.settings.startAtLoginHint}
               </div>
             </div>
             <button
@@ -203,17 +294,18 @@ export function SettingsView({
             </button>
           </div>
 
+          {/* App updates */}
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-[#171715]">
-                App updates
+                {t.settings.appUpdates}
               </div>
               <div className="text-[12px] text-[#7A7871]">
-                Version {snapshot.version}
-                {updateState === 'latest' && ' · Up to date'}
+                {t.settings.versionPrefix(snapshot.version)}
+                {updateState === 'latest' && ` · ${t.settings.upToDate}`}
                 {updateState === 'available' &&
                   updateVersion !== null &&
-                  ` · v${updateVersion} ready`}
+                  ` · ${t.settings.updateReady(updateVersion)}`}
               </div>
             </div>
             <button
@@ -234,12 +326,12 @@ export function SettingsView({
                 <Download className="h-3.5 w-3.5" />
               )}
               {updateState === 'checking'
-                ? 'Checking…'
+                ? t.settings.checking
                 : updateState === 'installing'
-                  ? 'Updating…'
+                  ? t.settings.updating
                   : updateState === 'available'
-                    ? 'Install'
-                    : 'Check'}
+                    ? t.settings.install
+                    : t.settings.check}
             </button>
           </div>
         </div>
@@ -248,16 +340,16 @@ export function SettingsView({
       {/* Studio & Connection */}
       <section className="space-y-2">
         <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
-          Studio &amp; connection
+          {t.settings.sectionStudio}
         </h2>
         <div className="divide-y divide-[#171715]/[0.07] rounded-[20px] bg-white ring-1 ring-[#171715]/[0.06]">
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-[#171715]">
-                Refresh connection
+                {t.settings.refreshTitle}
               </div>
               <div className="text-[12px] text-[#7A7871]">
-                Reconnect Roblox Studio and active chats
+                {t.settings.refreshHint}
               </div>
             </div>
             <button
@@ -271,17 +363,17 @@ export function SettingsView({
               <RefreshCw
                 className={`h-3.5 w-3.5 ${reconnecting ? 'animate-spin' : ''}`}
               />
-              {reconnecting ? 'Refreshing…' : 'Refresh'}
+              {reconnecting ? t.settings.refreshingBtn : t.settings.refreshBtn}
             </button>
           </div>
 
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-[#171715]">
-                Restart app
+                {t.settings.restartTitle}
               </div>
               <div className="text-[12px] text-[#7A7871]">
-                Cleanly close and reopen Lemon Pairing
+                {t.settings.restartHint}
               </div>
             </div>
             <button
@@ -292,7 +384,7 @@ export function SettingsView({
               className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F0EFEA] px-3.5 py-1.5 text-[12px] font-semibold text-[#171715] transition hover:bg-[#E5E3DC]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Restart
+              {t.settings.restartBtn}
             </button>
           </div>
 
@@ -307,12 +399,14 @@ export function SettingsView({
               <div>
                 <div className="flex items-center gap-1.5 text-[14px] font-medium text-[#171715]">
                   <ShieldCheck className="h-4 w-4 text-[#2E8540]" />
-                  What Lemon can do
+                  {t.settings.capabilitiesTitle}
                 </div>
                 <div className="text-[12px] text-[#7A7871]">
                   {snapshot.studio.online
-                    ? `${String(snapshot.studio.toolNames.length)} of 9 playtest actions active right now`
-                    : '9 playtest actions allowed · Publishing blocked'}
+                    ? t.settings.capabilitiesActive(
+                        snapshot.studio.toolNames.length,
+                      )
+                    : t.settings.capabilitiesDefault}
                 </div>
               </div>
               {capabilitiesOpen ? (
@@ -323,21 +417,24 @@ export function SettingsView({
             </button>
 
             {capabilitiesOpen && (
-              <div className="border-t border-[#171715]/[0.06] px-4 py-3 space-y-2.5">
+              <div className="space-y-2.5 border-t border-[#171715]/[0.06] px-4 py-3">
                 <ul className="space-y-2">
-                  {CAPABILITIES.map((cap) => {
-                    const live = activeTools.has(cap.id);
+                  {CAPABILITY_IDS.map((id) => {
+                    const pair = t.settings.capabilities[id];
+                    const label = pair?.[0] ?? id;
+                    const detail = pair?.[1] ?? '';
+                    const live = snapshot.studio.online && activeTools.has(id);
                     return (
                       <li
-                        key={cap.id}
+                        key={id}
                         className="flex items-start justify-between gap-2 text-[12.5px]"
                       >
                         <div>
                           <span className="font-medium text-[#171715]">
-                            {cap.label}
+                            {label}
                           </span>
                           <span className="block text-[11.5px] text-[#8E8C84]">
-                            {cap.detail}
+                            {detail}
                           </span>
                         </div>
                         <span
@@ -346,8 +443,8 @@ export function SettingsView({
                           }`}
                           title={
                             live
-                              ? 'Ready in Studio'
-                              : 'Available when Studio is open'
+                              ? t.settings.capabilitiesReadyTip
+                              : t.settings.capabilitiesIdleTip
                           }
                         />
                       </li>
@@ -355,8 +452,7 @@ export function SettingsView({
                   })}
                 </ul>
                 <p className="rounded-xl bg-[#F6F5F0] px-3 py-2 text-[11.5px] leading-snug text-[#6B6A64]">
-                  Publishing places, uploading assets, and deleting objects are
-                  always blocked.
+                  {t.settings.capabilitiesSafety}
                 </p>
               </div>
             )}
@@ -364,7 +460,7 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* Troubleshooting & Advanced (Progressive Disclosure) */}
+      {/* Troubleshooting & Advanced */}
       <section className="space-y-2">
         <button
           type="button"
@@ -375,10 +471,10 @@ export function SettingsView({
         >
           <div>
             <div className="text-[14px] font-medium text-[#171715]">
-              Troubleshooting &amp; advanced
+              {t.settings.advancedTitle}
             </div>
             <div className="text-[12px] text-[#7A7871]">
-              Logs, memory usage, and custom paths
+              {t.settings.advancedHint}
             </div>
           </div>
           {advancedOpen ? (
@@ -390,12 +486,11 @@ export function SettingsView({
 
         {advancedOpen && (
           <div className="space-y-4 rounded-[20px] bg-white p-4 ring-1 ring-[#171715]/[0.06]">
-            {/* Footprint strip */}
             {metrics && (
               <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F6F5F0] p-3 text-center">
                 <div>
                   <div className="text-[10.5px] font-medium uppercase tracking-wider text-[#8E8C84]">
-                    Memory
+                    {t.settings.memory}
                   </div>
                   <div className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#171715]">
                     {metrics.totalRssMb.toFixed(1)} MB
@@ -403,7 +498,7 @@ export function SettingsView({
                 </div>
                 <div>
                   <div className="text-[10.5px] font-medium uppercase tracking-wider text-[#8E8C84]">
-                    CPU
+                    {t.settings.cpu}
                   </div>
                   <div className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#171715]">
                     {metrics.cpuPercent.toFixed(1)}%
@@ -411,7 +506,7 @@ export function SettingsView({
                 </div>
                 <div>
                   <div className="text-[10.5px] font-medium uppercase tracking-wider text-[#8E8C84]">
-                    Uptime
+                    {t.settings.uptime}
                   </div>
                   <div className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#171715]">
                     {formatUptime(metrics.uptimeSecs)}
@@ -420,12 +515,15 @@ export function SettingsView({
               </div>
             )}
 
-            {/* Studio detection summary */}
             <div className="space-y-1 text-[12px]">
               <div className="font-medium text-[#171715]">
-                Roblox Studio bridge{' '}
+                {t.settings.bridgeTitle}{' '}
                 <span className="font-normal text-[#8E8C84]">
-                  ({snapshot.studio.autoDetected ? 'auto-detected' : 'custom'})
+                  (
+                  {snapshot.studio.autoDetected
+                    ? t.settings.autoDetected
+                    : t.settings.custom}
+                  )
                 </span>
               </div>
               <div className="select-text break-all rounded-xl bg-[#F6F5F0] px-3 py-2 font-mono text-[11px] text-[#55544E]">
@@ -433,7 +531,6 @@ export function SettingsView({
               </div>
             </div>
 
-            {/* Custom overrides */}
             <form
               onSubmit={(event) => {
                 void handleSave(event);
@@ -442,7 +539,7 @@ export function SettingsView({
             >
               <label className="block">
                 <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8E8C84]">
-                  Relay server URL
+                  {t.settings.relayUrlLabel}
                 </span>
                 <input
                   type="url"
@@ -457,7 +554,7 @@ export function SettingsView({
 
               <label className="block">
                 <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8E8C84]">
-                  Custom Studio command (optional)
+                  {t.settings.customStudioLabel}
                 </span>
                 <input
                   type="text"
@@ -465,7 +562,7 @@ export function SettingsView({
                   onChange={(event) => {
                     setStudioOverride(event.target.value);
                   }}
-                  placeholder="Leave empty for automatic detection"
+                  placeholder={t.settings.customStudioPlaceholder}
                   className="w-full rounded-xl border border-[#171715]/[0.1] bg-[#FAF9F6] px-3 py-2 font-mono text-[12px] text-[#171715] placeholder:text-[#A5A39B] focus:border-[#171715]/40 focus:bg-white focus:outline-none"
                 />
               </label>
@@ -479,16 +576,15 @@ export function SettingsView({
                   disabled={saving}
                   className="rounded-full bg-[#171715] px-4 py-1.5 text-[12px] font-semibold text-white transition hover:bg-[#2C2C28] disabled:opacity-50"
                 >
-                  {saving ? 'Saving…' : 'Save'}
+                  {saving ? t.settings.profileSaving : t.settings.profileSave}
                 </button>
               </div>
             </form>
 
-            {/* Activity log + safe report copy */}
             <div className="space-y-2 border-t border-[#171715]/[0.07] pt-3">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8E8C84]">
-                  Recent activity
+                  {t.settings.recentActivity}
                 </span>
                 <button
                   type="button"
@@ -500,12 +596,12 @@ export function SettingsView({
                   {copied ? (
                     <>
                       <Check className="h-3 w-3 text-[#2E8540]" />
-                      Copied
+                      {t.settings.copied}
                     </>
                   ) : (
                     <>
                       <Copy className="h-3 w-3" />
-                      Copy report
+                      {t.settings.copyReport}
                     </>
                   )}
                 </button>
@@ -513,7 +609,7 @@ export function SettingsView({
 
               <div className="max-h-36 select-text overflow-y-auto rounded-xl bg-[#F6F5F0] p-2.5 font-mono text-[10.5px] leading-relaxed text-[#55544E]">
                 {snapshot.logs.length === 0 ? (
-                  <p className="text-[#9A9890]">No recent events yet.</p>
+                  <p className="text-[#9A9890]">{t.settings.noEvents}</p>
                 ) : (
                   snapshot.logs.slice(-30).map((entry, idx) => (
                     <div key={`${entry.timestamp}-${String(idx)}`}>

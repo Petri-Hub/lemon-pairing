@@ -20,7 +20,7 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background-color: var(--canvas);
+  background: transparent;
   color: var(--ink);
   font-family:
     'Inter',

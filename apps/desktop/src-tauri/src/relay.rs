@@ -85,6 +85,7 @@ pub fn platform_tag() -> String {
 pub struct WorkerCallbacks {
     pub on_status: Arc<dyn Fn(&str, ThreadConnectionStatus, Option<String>, Option<String>) + Send + Sync>,
     pub on_log: Arc<dyn Fn(&str, String) + Send + Sync>,
+    pub on_activity: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 /// Runs a persistent WebSocket worker for ONE paired thread. Multiple workers run
@@ -254,6 +255,7 @@ async fn run_single_session(
                             }
                             RelayFrame::Pong => {}
                             RelayFrame::Mcp { request_id, message } => {
+                                (callbacks.on_activity)(&pairing.id);
                                 let studio_clone = Arc::clone(studio);
                                 let tx_clone = out_tx.clone();
                                 tokio::spawn(async move {

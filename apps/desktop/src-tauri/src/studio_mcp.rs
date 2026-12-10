@@ -411,6 +411,23 @@ impl StudioMcp {
         Ok(allowed)
     }
 
+    /// Queries `list_roblox_studios` to detect whether any Roblox Studio window is
+    /// actually open right now (StudioMCP itself responds to `tools/list` even when
+    /// zero Studio windows are running).
+    pub async fn count_open_studios(&self) -> Option<usize> {
+        let response = self
+            .raw_request(
+                "tools/call",
+                json!({
+                    "name": "list_roblox_studios",
+                    "arguments": {}
+                }),
+            )
+            .await
+            .ok()?;
+        parse_open_studio_count(&response)
+    }
+
     /// Answers a single JSON-RPC `tools/call` forwarded from the relay, re-checking
     /// the local allowlist/denylist before touching Studio (threat T2) and preserving
     /// the relay's request `id` on the way back.
@@ -464,9 +481,52 @@ impl StudioMcp {
     }
 }
 
+fn parse_open_studio_count(response: &Value) -> Option<usize> {
+    if response.get("error").is_some() {
+        return None;
+    }
+    if let Some(arr) = response
+        .pointer("/result/structuredContent/studios")
+        .and_then(Value::as_array)
+    {
+        return Some(arr.len());
+    }
+    let text = response
+        .pointer("/result/content/0/text")
+        .and_then(Value::as_str)?;
+    let parsed: Value = serde_json::from_str(text).ok()?;
+    parsed
+        .get("studios")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_open_studio_count_from_list_roblox_studios() {
+        let empty = json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": {
+                "content": [{ "type": "text", "text": "{\"studios\":[]}" }],
+                "isError": false
+            }
+        });
+        assert_eq!(parse_open_studio_count(&empty), Some(0));
+
+        let open = json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "result": {
+                "content": [{ "type": "text", "text": "{\"studios\":[{\"studio_id\":\"abc\"},{\"studio_id\":\"def\"}]}" }],
+                "isError": false
+            }
+        });
+        assert_eq!(parse_open_studio_count(&open), Some(2));
+    }
 
     #[tokio::test]
     async fn t2_companion_refuses_denied_tool_before_spawning_studio() {

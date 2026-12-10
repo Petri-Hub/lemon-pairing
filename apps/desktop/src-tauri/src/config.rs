@@ -22,6 +22,8 @@ pub struct ThreadPairing {
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub paired_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -37,8 +39,80 @@ pub struct AppConfig {
     pub studio_mcp_override: Option<String>,
     #[serde(default)]
     pub autostart_initialized: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_name: Option<String>,
+    #[serde(default)]
+    pub onboarding_completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default)]
     pub threads: Vec<ThreadPairing>,
+}
+
+pub const MAX_PROFILE_NAME_LEN: usize = 24;
+
+/// Sanitizes a user's display name for companion labels (length cap + safe characters only).
+pub fn sanitize_profile_name(raw: &str) -> Result<String, String> {
+    let collapsed = raw
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if collapsed.is_empty() {
+        return Err("Enter a short name first.".to_string());
+    }
+    let char_count = collapsed.chars().count();
+    if char_count > MAX_PROFILE_NAME_LEN {
+        return Err(format!(
+            "Name must be at most {MAX_PROFILE_NAME_LEN} characters."
+        ));
+    }
+    if !collapsed
+        .chars()
+        .all(|c| c.is_alphabetic() || c.is_ascii_digit() || matches!(c, ' ' | '-' | '_' | '.'))
+    {
+        return Err("Use only letters, numbers, spaces, hyphens, or dots.".to_string());
+    }
+    Ok(collapsed)
+}
+
+/// Detects a friendly OS name (e.g. "Ubuntu", "Windows", "macOS", or "Linux").
+pub fn detect_os_name() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        "Windows".to_string()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macOS".to_string()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(content) = fs::read_to_string("/etc/os-release") {
+            for line in content.lines() {
+                if let Some(rest) = line.strip_prefix("NAME=") {
+                    let clean = rest.trim().trim_matches('"').trim();
+                    if !clean.is_empty() && clean.len() <= 24 {
+                        // Trim trailing " Linux" for brevity (e.g. "Fedora Linux" -> "Fedora")
+                        let short = clean.strip_suffix(" Linux").unwrap_or(clean);
+                        return short.to_string();
+                    }
+                }
+            }
+        }
+        "Linux".to_string()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        std::env::consts::OS.to_string()
+    }
+}
+
+pub fn computed_machine_label(profile_name: Option<&str>) -> String {
+    let os = detect_os_name();
+    match profile_name.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(name) => format!("{name} · {os}"),
+        None => format!("Roblox Studio ({os})"),
+    }
 }
 
 impl Default for AppConfig {
@@ -54,6 +128,9 @@ impl Default for AppConfig {
             relay_url,
             studio_mcp_override: None,
             autostart_initialized: false,
+            profile_name: None,
+            onboarding_completed: false,
+            language: None,
             threads: Vec::new(),
         }
     }
@@ -103,6 +180,9 @@ pub fn load_config(path: &Path) -> AppConfig {
                 relay_url: v1.relay_url.clone(),
                 studio_mcp_override: None,
                 autostart_initialized: false,
+                profile_name: None,
+                onboarding_completed: false,
+                language: None,
                 threads: vec![ThreadPairing {
                     id: Uuid::new_v4().to_string(),
                     companion_id: v1.companion_id,
@@ -112,6 +192,7 @@ pub fn load_config(path: &Path) -> AppConfig {
                     relay_url: v1.relay_url,
                     enabled: true,
                     paired_at: Utc::now().to_rfc3339(),
+                    last_used_at: None,
                 }],
             };
             let _ = save_config(path, &migrated);
@@ -210,6 +291,9 @@ mod tests {
             relay_url: DEFAULT_RELAY_URL.to_string(),
             studio_mcp_override: None,
             autostart_initialized: false,
+            profile_name: Some("Petri".into()),
+            onboarding_completed: true,
+            language: None,
             threads: vec![
                 ThreadPairing {
                     id: "p1".into(),
@@ -220,6 +304,7 @@ mod tests {
                     relay_url: DEFAULT_RELAY_URL.into(),
                     enabled: true,
                     paired_at: "2026-12-10T00:00:00Z".into(),
+                    last_used_at: Some("2026-12-10T00:05:00Z".into()),
                 },
                 ThreadPairing {
                     id: "p2".into(),
@@ -230,6 +315,7 @@ mod tests {
                     relay_url: DEFAULT_RELAY_URL.into(),
                     enabled: false,
                     paired_at: "2026-12-10T00:01:00Z".into(),
+                    last_used_at: None,
                 },
             ],
         };
@@ -245,6 +331,20 @@ mod tests {
         let reloaded = load_config(&file);
         assert_eq!(reloaded.threads.len(), 2);
         assert_eq!(reloaded.threads[1].enabled, false);
+        assert_eq!(
+            reloaded.threads[0].last_used_at.as_deref(),
+            Some("2026-12-10T00:05:00Z")
+        );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitizes_profile_names_safely() {
+        assert_eq!(sanitize_profile_name("  João   Silva ").unwrap(), "João Silva");
+        assert_eq!(sanitize_profile_name("Ana-Maria_01").unwrap(), "Ana-Maria_01");
+        assert!(sanitize_profile_name("").is_err());
+        assert!(sanitize_profile_name("   ").is_err());
+        assert!(sanitize_profile_name("<script>alert(1)</script>").is_err());
+        assert!(sanitize_profile_name(&"a".repeat(25)).is_err());
     }
 }

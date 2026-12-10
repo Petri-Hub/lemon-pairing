@@ -1,8 +1,11 @@
 import { useState, type SyntheticEvent } from 'react';
 import { ChevronLeft } from 'lucide-react';
+import { useI18n } from '../i18n';
+import type { Messages } from '../i18n/en';
 
 interface PairViewProps {
-  onPair: (code: string, label: string) => Promise<void>;
+  machineLabel: string;
+  onPair: (code: string) => Promise<void>;
   onBack: () => void;
 }
 
@@ -14,31 +17,31 @@ function formatCodeInput(raw: string): string {
   return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
-function humanizePairError(raw: string): string {
+function humanizePairError(raw: string, t: Messages): string {
   const lower = raw.toLowerCase();
   if (
     lower.includes('404') ||
     lower.includes('expired') ||
     lower.includes('invalid')
   ) {
-    return 'That code has expired or was already used. Send /pair to Lemon for a fresh one.';
+    return t.pair.errors.expired;
   }
   if (lower.includes('429') || lower.includes('rate')) {
-    return 'Too many attempts — wait a minute and try again.';
+    return t.pair.errors.rateLimited;
   }
   if (
     lower.includes('connect') ||
     lower.includes('network') ||
     lower.includes('dns')
   ) {
-    return 'Could not reach Lemon right now. Check your internet connection and try again.';
+    return t.pair.errors.network;
   }
   return raw;
 }
 
-export function PairView({ onPair, onBack }: PairViewProps) {
+export function PairView({ machineLabel, onPair, onBack }: PairViewProps) {
+  const { t } = useI18n();
   const [code, setCode] = useState('');
-  const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,12 +53,11 @@ export function PairView({ onPair, onBack }: PairViewProps) {
     setError(null);
     setBusy(true);
     try {
-      await onPair(code, label);
+      await onPair(code);
       setCode('');
-      setLabel('');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setError(humanizePairError(message));
+      setError(humanizePairError(message, t));
     } finally {
       setBusy(false);
     }
@@ -63,28 +65,47 @@ export function PairView({ onPair, onBack }: PairViewProps) {
 
   return (
     <div className="flex h-full flex-col">
-      {/* Focused Sub-Header (Ref #4 pattern) */}
-      <div className="relative mb-6 flex items-center justify-center">
+      {/* Focused Sub-Header */}
+      <div className="relative mb-5 flex items-center justify-center">
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back"
+          aria-label={t.pair.back}
           className="absolute left-0 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#171715] ring-1 ring-[#171715]/[0.08] transition hover:bg-[#ECEAE3]"
         >
           <ChevronLeft className="h-4.5 w-4.5" />
         </button>
         <h1 className="text-[16px] font-semibold tracking-[-0.02em] text-[#171715]">
-          Pair a chat
+          {t.pair.title}
         </h1>
       </div>
 
-      <p className="mb-6 text-center text-[13.5px] leading-relaxed text-[#6B6A64]">
-        Send{' '}
-        <code className="rounded bg-[#ECEAE3] px-1.5 py-0.5 text-[12px] font-semibold text-[#171715]">
-          /pair
-        </code>{' '}
-        to Lemon in Discord or Telegram, then paste the 8-character code here.
-      </p>
+      {/* Explicit 2-step /pair guide */}
+      <div className="mb-6 space-y-2.5 rounded-[20px] bg-white px-4 py-3.5 ring-1 ring-[#171715]/[0.06]">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
+          {t.pair.stepsTitle}
+        </div>
+        <ol className="space-y-2 text-[13px] leading-snug text-[#464540]">
+          <li className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ECEAE3] text-[11px] font-semibold text-[#171715]">
+              1
+            </span>
+            <span>
+              {t.pair.step1Prefix}{' '}
+              <code className="rounded bg-[#ECEAE3] px-1.5 py-0.5 text-[12px] font-semibold text-[#171715]">
+                /pair
+              </code>{' '}
+              {t.pair.step1Suffix}
+            </span>
+          </li>
+          <li className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ECEAE3] text-[11px] font-semibold text-[#171715]">
+              2
+            </span>
+            <span>{t.pair.step2}</span>
+          </li>
+        </ol>
+      </div>
 
       <form
         onSubmit={(event) => {
@@ -92,10 +113,10 @@ export function PairView({ onPair, onBack }: PairViewProps) {
         }}
         className="flex flex-1 flex-col justify-between gap-6"
       >
-        <div className="space-y-5">
+        <div className="space-y-4">
           <label className="block">
             <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
-              Pairing code
+              {t.pair.codeLabel}
             </span>
             <input
               type="text"
@@ -110,31 +131,13 @@ export function PairView({ onPair, onBack }: PairViewProps) {
               autoComplete="off"
               autoFocus
               required
-              className="w-full rounded-[18px] border border-[#171715]/[0.1] bg-white px-4 py-4 text-center font-mono text-[24px] font-semibold tracking-[0.18em] text-[#171715] placeholder:text-[#D2D0C8] focus:border-[#171715]/40 focus:outline-none"
+              className="w-full rounded-[18px] border border-[#171715]/[0.1] bg-white px-4 py-4 text-center font-mono text-[26px] font-semibold tracking-[0.18em] text-[#171715] placeholder:text-[#D2D0C8] focus:border-[#171715]/40 focus:outline-none"
             />
           </label>
 
-          <label className="block">
-            <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
-              Computer name{' '}
-              <span className="font-normal normal-case tracking-normal text-[#A5A39B]">
-                (optional)
-              </span>
-            </span>
-            <input
-              type="text"
-              value={label}
-              onChange={(event) => {
-                setLabel(event.target.value);
-              }}
-              placeholder="e.g. My Studio"
-              maxLength={60}
-              className="w-full rounded-[16px] border border-[#171715]/[0.1] bg-white px-4 py-3 text-[14px] text-[#171715] placeholder:text-[#B5B3AB] focus:border-[#171715]/40 focus:outline-none"
-            />
-            <span className="mt-1.5 block text-[11.5px] text-[#8E8C84]">
-              Helps Lemon tell your Studio apart if multiple teammates pair.
-            </span>
-          </label>
+          <p className="text-center text-[12px] text-[#8E8C84]">
+            {t.pair.pairingAs(machineLabel)}
+          </p>
 
           {error && (
             <div className="rounded-[16px] bg-[#FDECE9] px-4 py-3 text-[12.5px] leading-snug text-[#A82A1D]">
@@ -148,7 +151,7 @@ export function PairView({ onPair, onBack }: PairViewProps) {
           disabled={busy || !codeReady}
           className="w-full rounded-full bg-[#F4BF1A] px-5 py-3.5 text-[14.5px] font-semibold text-[#171715] shadow-[0_2px_10px_rgba(244,191,26,0.28)] transition hover:bg-[#E5AE0F] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#E7E5DE] disabled:text-[#9A9890] disabled:shadow-none"
         >
-          {busy ? 'Connecting…' : 'Connect to Lemon'}
+          {busy ? t.pair.submitting : t.pair.submit}
         </button>
       </form>
     </div>

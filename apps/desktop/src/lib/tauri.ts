@@ -21,6 +21,7 @@ export interface ThreadView {
   relayUrl: string;
   enabled: boolean;
   pairedAt: string;
+  lastUsedAt: string | null;
   status: ThreadConnectionStatus;
   connectionId: string | null;
   lastError: string | null;
@@ -30,6 +31,8 @@ export interface StudioView {
   commandDisplay: string;
   autoDetected: boolean;
   online: boolean;
+  openStudios: number;
+  bridgeReady: boolean;
   toolNames: string[];
   lastError: string | null;
 }
@@ -45,6 +48,11 @@ export interface AppSnapshot {
   relayUrl: string;
   pagePort: number;
   studioMcpOverride: string | null;
+  profileName: string | null;
+  osName: string;
+  machineLabel: string;
+  onboardingCompleted: boolean;
+  language: string | null;
   studio: StudioView;
   threads: ThreadView[];
   logs: LogEntry[];
@@ -74,14 +82,23 @@ export async function getMetrics(): Promise<MetricsSnapshot> {
   return invoke<MetricsSnapshot>('get_metrics');
 }
 
-export async function pairWithCode(
-  code: string,
-  label: string,
-): Promise<string> {
+export async function pairWithCode(code: string): Promise<string> {
   return invoke<string>('pair_with_code', {
     code,
-    label: label.trim().length > 0 ? label.trim() : null,
+    label: null,
   });
+}
+
+export async function completeOnboarding(profileName: string): Promise<void> {
+  await invoke('complete_onboarding', { profileName });
+}
+
+export async function setProfileName(profileName: string): Promise<void> {
+  await invoke('set_profile_name', { profileName });
+}
+
+export async function setLanguage(language: string | null): Promise<void> {
+  await invoke('set_language', { language });
 }
 
 export async function toggleThread(

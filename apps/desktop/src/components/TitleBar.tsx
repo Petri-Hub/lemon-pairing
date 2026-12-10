@@ -1,4 +1,5 @@
 import { Minus, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 import { closeToTray, minimizeWindow } from '../lib/tauri';
 
 function LemonMark() {
@@ -39,6 +40,8 @@ function LemonMark() {
 }
 
 export function TitleBar() {
+  const { t } = useI18n();
+
   return (
     <header
       data-tauri-drag-region
@@ -46,7 +49,7 @@ export function TitleBar() {
     >
       <div
         data-tauri-drag-region
-        className="flex items-center gap-2 pointer-events-none"
+        className="pointer-events-none flex items-center gap-2"
       >
         <LemonMark />
         <span className="text-[13px] font-semibold tracking-[-0.015em] text-[#171715]">
@@ -60,8 +63,8 @@ export function TitleBar() {
           onClick={() => {
             void minimizeWindow();
           }}
-          aria-label="Minimize"
-          title="Minimize"
+          aria-label={t.app.minimize}
+          title={t.app.minimize}
           className="flex h-7 w-7 items-center justify-center rounded-full text-[#6B6A64] transition hover:bg-black/6 hover:text-[#171715]"
         >
           <Minus className="h-3.5 w-3.5" strokeWidth={2.2} />
@@ -71,8 +74,8 @@ export function TitleBar() {
           onClick={() => {
             void closeToTray();
           }}
-          aria-label="Hide to tray"
-          title="Hide to system tray"
+          aria-label={t.app.hideToTray}
+          title={t.app.hideToTray}
           className="flex h-7 w-7 items-center justify-center rounded-full text-[#6B6A64] transition hover:bg-black/8 hover:text-[#171715]"
         >
           <X className="h-3.5 w-3.5" strokeWidth={2.2} />

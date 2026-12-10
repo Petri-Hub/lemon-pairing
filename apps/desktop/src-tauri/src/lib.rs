@@ -8,7 +8,8 @@ pub mod state;
 pub mod studio_mcp;
 
 use crate::config::{
-    config_path, load_config, save_config, AppConfig, ThreadPairing, DEFAULT_PAGE_PORT,
+    computed_machine_label, config_path, detect_os_name, load_config, sanitize_profile_name,
+    save_config, AppConfig, ThreadPairing, DEFAULT_PAGE_PORT,
 };
 use crate::metrics::SelfMetrics;
 use crate::protocol::{normalize_pairing_code, StudioTool};
@@ -21,9 +22,9 @@ use crate::studio_mcp::{resolve_studio_command, StudioMcp};
 use chrono::Utc;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -32,8 +33,9 @@ use tokio::sync::{watch, Mutex};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-const STUDIO_POLL_ONLINE: Duration = Duration::from_secs(15);
-const STUDIO_POLL_OFFLINE: Duration = Duration::from_secs(60);
+const STUDIO_POLL_BRIDGE_READY: Duration = Duration::from_secs(10);
+const STUDIO_POLL_OFFLINE: Duration = Duration::from_secs(30);
+const ACTIVITY_PERSIST_INTERVAL: Duration = Duration::from_secs(15);
 
 struct Core {
     app: AppHandle,
@@ -41,9 +43,11 @@ struct Core {
     page_port: u16,
     config: RwLock<AppConfig>,
     runtimes: RwLock<RuntimeMap>,
+    last_activity_saved: RwLock<HashMap<String, Instant>>,
     workers: Mutex<HashMap<String, JoinHandle<()>>>,
     studio: Arc<StudioMcp>,
     tools_tx: watch::Sender<Vec<StudioTool>>,
+    open_studios: AtomicUsize,
     studio_error: RwLock<Option<String>>,
     logs: RwLock<LogRing>,
     metrics: Mutex<SelfMetrics>,
@@ -85,6 +89,30 @@ impl Core {
         self.emit_state();
     }
 
+    fn record_thread_activity(&self, id: &str) {
+        let now_iso = Utc::now().to_rfc3339();
+        let should_persist = self
+            .last_activity_saved
+            .read()
+            .ok()
+            .and_then(|m| m.get(id).copied())
+            .map_or(true, |prev| prev.elapsed() >= ACTIVITY_PERSIST_INTERVAL);
+
+        if let Ok(mut cfg) = self.config.write() {
+            if let Some(entry) = cfg.threads.iter_mut().find(|t| t.id == id) {
+                entry.last_used_at = Some(now_iso);
+                if should_persist {
+                    if save_config(&self.config_file, &cfg).is_ok() {
+                        if let Ok(mut saved) = self.last_activity_saved.write() {
+                            saved.insert(id.to_string(), Instant::now());
+                        }
+                    }
+                }
+            }
+        }
+        self.emit_state();
+    }
+
     async fn snapshot(&self) -> AppSnapshot {
         let cfg = self.config.read().map(|g| g.clone()).unwrap_or_default();
         let rt_map = self.runtimes.read().map(|g| g.clone()).unwrap_or_default();
@@ -99,7 +127,11 @@ impl Core {
             .ok()
             .and_then(|g| g.clone());
         let tools = self.tools_tx.borrow().clone();
+        let bridge_ready = !tools.is_empty();
+        let open_studios = self.open_studios.load(Ordering::Relaxed);
         let (cmd_display, auto_detected) = self.studio.command_info().await;
+        let os_name = detect_os_name();
+        let machine_label = computed_machine_label(cfg.profile_name.as_deref());
 
         let threads = cfg
             .threads
@@ -121,6 +153,7 @@ impl Core {
                     relay_url: t.relay_url,
                     enabled: t.enabled,
                     paired_at: t.paired_at,
+                    last_used_at: t.last_used_at,
                     status: if t.enabled {
                         rt.status
                     } else {
@@ -137,10 +170,17 @@ impl Core {
             relay_url: cfg.relay_url,
             page_port: self.page_port,
             studio_mcp_override: cfg.studio_mcp_override,
+            profile_name: cfg.profile_name,
+            os_name,
+            machine_label,
+            onboarding_completed: cfg.onboarding_completed,
+            language: cfg.language,
             studio: StudioView {
                 command_display: cmd_display,
                 auto_detected,
-                online: !tools.is_empty(),
+                online: open_studios > 0,
+                open_studios,
+                bridge_ready,
                 tool_names: tools.into_iter().map(|t| t.name).collect(),
                 last_error: studio_err,
             },
@@ -158,12 +198,16 @@ impl Core {
 
         let core_for_status = Arc::clone(self);
         let core_for_log = Arc::clone(self);
+        let core_for_activity = Arc::clone(self);
         let callbacks = WorkerCallbacks {
             on_status: Arc::new(move |id, status, conn_id, err| {
                 core_for_status.set_thread_status(id, status, conn_id, err);
             }),
             on_log: Arc::new(move |level, msg| {
                 core_for_log.log(level, msg);
+            }),
+            on_activity: Arc::new(move |id| {
+                core_for_activity.record_thread_activity(id);
             }),
         };
 
@@ -202,6 +246,14 @@ impl Core {
         match self.studio.list_allowed_tools().await {
             Ok(mut tools) => {
                 tools.sort_by(|a, b| a.name.cmp(&b.name));
+                let has_list_studios = tools.iter().any(|t| t.name == "list_roblox_studios");
+                let detected_open = if has_list_studios {
+                    self.studio.count_open_studios().await.unwrap_or(0)
+                } else {
+                    usize::from(!tools.is_empty())
+                };
+                let prev_open = self.open_studios.swap(detected_open, Ordering::Relaxed);
+
                 let changed = *self.tools_tx.borrow() != tools;
                 let count = tools.len();
                 let had_err = self
@@ -212,18 +264,33 @@ impl Core {
                 if changed {
                     let _ = self.tools_tx.send(tools);
                     self.log("info", format!("Studio MCP reports {count} allowed tools"));
+                }
+                if prev_open != detected_open {
+                    if detected_open > 0 {
+                        self.log(
+                            "info",
+                            format!("Detected {detected_open} open Roblox Studio window(s)"),
+                        );
+                    } else if prev_open > 0 {
+                        self.log("info", "Roblox Studio closed");
+                    } else {
+                        self.emit_state();
+                    }
                 } else if had_err {
                     self.emit_state();
                 }
                 count > 0
             }
             Err(err) => {
+                let prev_open = self.open_studios.swap(0, Ordering::Relaxed);
                 let prev = self.studio_error.read().ok().and_then(|g| g.clone());
                 if prev.as_deref() != Some(err.as_str()) {
                     if let Ok(mut g) = self.studio_error.write() {
                         *g = Some(err.clone());
                     }
                     self.log("warn", format!("Studio MCP unavailable: {err}"));
+                } else if prev_open > 0 {
+                    self.emit_state();
                 }
                 if !self.tools_tx.borrow().is_empty() {
                     let _ = self.tools_tx.send(Vec::new());
@@ -242,10 +309,10 @@ impl Core {
         let code = normalize_pairing_code(&raw_code)
             .ok_or_else(|| "Enter an 8-character pairing code like ABCD-EFGH".to_string())?;
 
-        let relay_url = self
+        let (relay_url, profile_name) = self
             .config
             .read()
-            .map(|c| c.relay_url.clone())
+            .map(|c| (c.relay_url.clone(), c.profile_name.clone()))
             .unwrap_or_default();
         if relay_url.is_empty() {
             return Err("Relay URL is not configured".to_string());
@@ -254,7 +321,7 @@ impl Core {
         let label = raw_label
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(default_studio_label);
+            .unwrap_or_else(|| default_studio_label(profile_name.as_deref()));
 
         let companion_id = Uuid::new_v4().to_string();
         let claimed = claim_pairing_code(&relay_url, &code, &label, &companion_id).await?;
@@ -268,6 +335,7 @@ impl Core {
             relay_url: relay_url.clone(),
             enabled: true,
             paired_at: Utc::now().to_rfc3339(),
+            last_used_at: None,
         };
 
         let replaced_id = {
@@ -308,20 +376,14 @@ impl Core {
     }
 }
 
-fn default_studio_label() -> String {
+fn default_studio_label(profile_name: Option<&str>) -> String {
     if let Ok(env_label) = std::env::var("LEMON_PAIRING_STUDIO_LABEL") {
         let trimmed = env_label.trim();
         if !trimmed.is_empty() {
             return trimmed.to_string();
         }
     }
-    let os_name = match std::env::consts::OS {
-        "windows" => "Windows",
-        "linux" => "Linux",
-        "macos" => "macOS",
-        other => other,
-    };
-    format!("Roblox Studio ({os_name})")
+    computed_machine_label(profile_name)
 }
 
 fn configured_page_port() -> u16 {
@@ -348,6 +410,7 @@ fn show_or_create_main_window(app: &AppHandle) {
         .resizable(false)
         .maximizable(false)
         .decorations(false)
+        .transparent(true)
         .shadow(true)
         .center()
         .build()
@@ -543,6 +606,66 @@ async fn get_diagnostics_text(core: tauri::State<'_, Arc<Core>>) -> Result<Strin
 }
 
 #[tauri::command]
+async fn complete_onboarding(
+    core: tauri::State<'_, Arc<Core>>,
+    profile_name: String,
+) -> Result<(), String> {
+    let clean = sanitize_profile_name(&profile_name)?;
+    {
+        let mut cfg = core
+            .config
+            .write()
+            .map_err(|_| "config lock poisoned".to_string())?;
+        cfg.profile_name = Some(clean.clone());
+        cfg.onboarding_completed = true;
+        save_config(&core.config_file, &cfg)?;
+    }
+    core.log("info", format!("Profile saved for '{clean}'"));
+    Ok(())
+}
+
+#[tauri::command]
+async fn set_profile_name(
+    core: tauri::State<'_, Arc<Core>>,
+    profile_name: String,
+) -> Result<(), String> {
+    let clean = sanitize_profile_name(&profile_name)?;
+    {
+        let mut cfg = core
+            .config
+            .write()
+            .map_err(|_| "config lock poisoned".to_string())?;
+        cfg.profile_name = Some(clean.clone());
+        save_config(&core.config_file, &cfg)?;
+    }
+    core.log("info", format!("Profile name updated to '{clean}'"));
+    Ok(())
+}
+
+#[tauri::command]
+async fn set_language(
+    core: tauri::State<'_, Arc<Core>>,
+    language: Option<String>,
+) -> Result<(), String> {
+    let normalized = match language.as_deref().map(str::trim) {
+        None | Some("") | Some("auto") => None,
+        Some("en") => Some("en".to_string()),
+        Some("pt-BR") | Some("pt") => Some("pt-BR".to_string()),
+        Some(other) => return Err(format!("Unsupported language: {other}")),
+    };
+    {
+        let mut cfg = core
+            .config
+            .write()
+            .map_err(|_| "config lock poisoned".to_string())?;
+        cfg.language = normalized;
+        save_config(&core.config_file, &cfg)?;
+    }
+    core.emit_state();
+    Ok(())
+}
+
+#[tauri::command]
 async fn restart_app(core: tauri::State<'_, Arc<Core>>, app: AppHandle) -> Result<(), String> {
     core.quitting.store(true, Ordering::SeqCst);
     core.studio.reset().await;
@@ -584,9 +707,11 @@ pub fn run() {
                 page_port: configured_page_port(),
                 config: RwLock::new(initial_cfg),
                 runtimes: RwLock::new(HashMap::new()),
+                last_activity_saved: RwLock::new(HashMap::new()),
                 workers: Mutex::new(HashMap::new()),
                 studio: Arc::new(StudioMcp::new(studio_cmd)),
                 tools_tx,
+                open_studios: AtomicUsize::new(0),
                 studio_error: RwLock::new(None),
                 logs: RwLock::new(logs),
                 metrics: Mutex::new(SelfMetrics::new()),
@@ -694,9 +819,9 @@ pub fn run() {
                 core_boot.start_all_enabled_workers().await;
 
                 loop {
-                    let online = core_boot.refresh_studio_tools().await;
-                    tokio::time::sleep(if online {
-                        STUDIO_POLL_ONLINE
+                    let bridge_ready = core_boot.refresh_studio_tools().await;
+                    tokio::time::sleep(if bridge_ready {
+                        STUDIO_POLL_BRIDGE_READY
                     } else {
                         STUDIO_POLL_OFFLINE
                     })
@@ -714,6 +839,9 @@ pub fn run() {
             unpair_thread,
             reconnect_all,
             update_settings,
+            complete_onboarding,
+            set_profile_name,
+            set_language,
             get_diagnostics_text,
             restart_app,
         ]);
