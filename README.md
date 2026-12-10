@@ -117,7 +117,7 @@ Content-Type: application/json
 }
 ```
 
-**5. The companion stores it and connects.** The token lands in `config.json` under the user's config directory with mode `0600`, written to a temporary file and renamed so an interrupted write cannot leave a half-written pairing. The WebSocket upgrade carries it as `Authorization: Bearer ...`; the relay verifies the signature before accepting.
+**5. The companion stores it and connects.** The token lands in `config.json` under the user's config directory with mode `0600`, written to a temporary file and renamed so an interrupted write cannot leave a half-written pairing. The desktop app (`apps/desktop`) stores a v2 list so one PC can stay paired with multiple Discord/Telegram threads concurrently, and automatically migrates legacy v1 configs on startup. The WebSocket upgrade carries each thread's token as `Authorization: Bearer ...`; the relay verifies the signature before accepting.
 
 ```json
 // ~/.config/lemon-pairing/config.json (never edited by hand)
@@ -149,13 +149,13 @@ A wrong or expired code gives `404` and the page says so; the code is not reused
 
 This is not raw MCP on the wire. It is a small envelope, validated with Zod on both ends, where a `type` decides the rest. Every message goes through size, then JSON, then schema, in that order; a failure drops the frame instead of substituting a default.
 
-| Frame           | Direction          | Fields                                         | Purpose                                                        |
-| --------------- | ------------------ | ---------------------------------------------- | -------------------------------------------------------------- |
-| `hello`         | companion to relay | protocol, companionId, label, platform, studio | Register the connection and announce the allowed tools. Once.  |
-| `welcome`       | relay to companion | protocol, connectionId, threadId               | Confirm the registration and give the connection its id.       |
-| `mcp`           | both ways          | requestId, message                             | One JSON-RPC request or response. The id belongs to the relay. |
-| `ping` / `pong` | companion / relay  | -                                              | Keep the socket alive.                                         |
-| `error`         | relay to companion | requestId?, message                            | Refuse an out-of-order registration or a bad frame.            |
+| Frame           | Direction          | Fields                                                            | Purpose                                                        |
+| --------------- | ------------------ | ----------------------------------------------------------------- | -------------------------------------------------------------- |
+| `hello`         | companion to relay | protocol, companionId, companionVersion?, label, platform, studio | Register the connection and announce the allowed tools. Once.  |
+| `welcome`       | relay to companion | protocol, connectionId, threadId                                  | Confirm the registration and give the connection its id.       |
+| `mcp`           | both ways          | requestId, message                                                | One JSON-RPC request or response. The id belongs to the relay. |
+| `ping` / `pong` | companion / relay  | -                                                                 | Keep the socket alive.                                         |
+| `error`         | relay to companion | requestId?, message                                               | Refuse an out-of-order registration or a bad frame.            |
 
 ```ts
 // libs/protocol/src/frames.ts, trimmed
@@ -319,13 +319,14 @@ Everything here is built to recover without a person restarting anything.
 
 ## What's inside
 
-| Piece                   | What it does                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------- |
-| `apps/relay`            | MCP for Lemon, the WebSocket for companions, one-time pairing codes and signed tokens |
-| `apps/companion`        | Loopback pairing page, token storage, and the pipe to the Studio MCP                  |
-| `apps/plugin`           | Hermes `/pair` command and the `_bridge` stamp on every tool call                     |
-| `libs/protocol`         | Frames, pairing codes, JSON-RPC, and the tool allow/deny policy                       |
-| `tools/fake-studio-mcp` | A stdio stand-in used by the tests and CI, so nothing needs Roblox to run             |
+| Piece                   | What it does                                                                                             |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| `apps/relay`            | MCP for Lemon, the WebSocket for companions, one-time pairing codes and signed tokens                    |
+| `apps/desktop`          | Tauri 2 desktop companion (Windows + Linux): tray resident mode, multi-thread UI, autostart, auto-update |
+| `apps/companion`        | Headless CLI companion (Bun): loopback pairing page, token storage, and the pipe to the Studio MCP       |
+| `apps/plugin`           | Hermes `/pair` command and the `_bridge` stamp on every tool call                                        |
+| `libs/protocol`         | Frames, pairing codes, JSON-RPC, and the tool allow/deny policy                                          |
+| `tools/fake-studio-mcp` | A stdio stand-in used by the tests and CI, so nothing needs Roblox to run                                |
 
 ## Technologies
 
@@ -357,8 +358,9 @@ Bun does three jobs here and Node none of them: it serves the relay, it compiles
 ├── .github/
 │   ├── CODEOWNERS                # every change asks for my review
 │   └── workflows/
-│       ├── ci.yml                # affected checks and the companion builds
+│       ├── ci.yml                # affected checks, Rust tests and companion builds
 │       ├── publish.yml           # publishes the relay image to GHCR
+│       ├── release.yml           # builds & signs Windows/Linux Tauri desktop releases
 │       └── assignee.yml          # assigns a pull request to its author
 │
 ├── apps/
@@ -380,6 +382,9 @@ Bun does three jobs here and Node none of them: it serves the relay, it compiles
 │   │   ├── src/mcp-pipe.ts       # allowlist recheck, id rewriting
 │   │   ├── src/studio-mcp.ts     # spawn, initialize, supervision
 │   │   └── src/config.ts         # atomic 0600 config.json
+│   ├── desktop/
+│   │   ├── src/                  # React 19 + Vite + Tailwind tray window UI
+│   │   └── src-tauri/src/        # pure Rust core (tray, multi-thread WS, Studio MCP, loopback, updater)
 │   └── plugin/                   # Hermes plugin in Python, run through uv
 │
 ├── libs/
@@ -415,6 +420,7 @@ Self-healing is in as well: killing the Studio MCP child mid-run and calling aga
 - [pnpm 12+](https://pnpm.io/installation) as the package manager.
 - [Bun](https://bun.com/docs/installation) to build the companion binaries and the relay bundle.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) to run the Hermes plugin's checks.
+- [Rust](https://rustup.rs/) (plus Linux GTK/WebKit2GTK dev packages) to build and test the Tauri desktop companion.
 - [Docker](https://docs.docker.com/get-docker/) to build the relay image locally, if you want to.
 - [GNU Make](https://www.gnu.org/software/make/) to run the project commands.
 
@@ -452,17 +458,18 @@ curl -X POST http://127.0.0.1:2938/api/pair \
 
 ## Commands
 
-| Command                                   | Description                                             |
-| ----------------------------------------- | ------------------------------------------------------- |
-| `make check`                              | Format, lint, typecheck, test and build, the same as CI |
-| `make install`                            | Install dependencies from the frozen lockfile           |
-| `make test`                               | Run every project's tests                               |
-| `make build`                              | Build the relay bundle and both companion binaries      |
-| `nx affected -t test`                     | Test only the projects your change touches              |
-| `nx run relay:dev`                        | Run the relay with Bun's watch mode on `:8080`          |
-| `nx run companion:dev`                    | Run the companion and its page on `127.0.0.1:2938`      |
-| `nx run fake-studio-mcp:start`            | Start the fake Studio over stdio                        |
-| `docker build -f apps/relay/Dockerfile .` | Build the relay image exactly as the workflow does      |
+| Command                                   | Description                                                     |
+| ----------------------------------------- | --------------------------------------------------------------- |
+| `make check`                              | Format, lint, typecheck, test and build, the same as CI         |
+| `make install`                            | Install dependencies from the frozen lockfile                   |
+| `make test`                               | Run every project's tests                                       |
+| `make build`                              | Build the relay bundle and both companion binaries              |
+| `nx affected -t test`                     | Test only the projects your change touches                      |
+| `nx run relay:dev`                        | Run the relay with Bun's watch mode on `:8080`                  |
+| `nx run companion:dev`                    | Run the headless CLI companion and its page on `127.0.0.1:2938` |
+| `nx run desktop:dev`                      | Run the Tauri desktop companion in development mode             |
+| `nx run fake-studio-mcp:start`            | Start the fake Studio over stdio                                |
+| `docker build -f apps/relay/Dockerfile .` | Build the relay image exactly as the workflow does              |
 
 ## Deployment
 
@@ -477,7 +484,7 @@ docker run -p 8080:8080 \
 
 The MCP port is meant for Lemon's container and should stay off any public tunnel. Rotating `LEMON_PAIRING_SIGNING_KEY` is the only way to revoke a companion token, and it unpairs everyone at once, so it is a deliberate act rather than a routine one.
 
-The companion is a single binary on the person's PC; installing the plugin into Lemon and adding the service to the lab are still on the roadmap.
+The desktop companion ships as Windows (NSIS) and Linux (AppImage / `.deb`) installers on GitHub Releases, with minisign-verified auto-updates via `latest.json`. Closing the window destroys the WebView and leaves only the native Rust bridge and tray icon running in the background.
 
 ## Security
 
@@ -503,11 +510,12 @@ Three numbers are worth memorizing while reviewing: 4 MiB per frame, 8 KiB per r
 - ✅ Thread ownership enforced on the relay, so a call only reaches the Studio its thread paired.
 - ✅ The relay checking the plugin's `_bridge` stamp instead of trusting it.
 - ✅ Self-healing: a dead Studio MCP is restarted on the next request, its tools are re-read, and the relay gives a reconnecting client a fresh MCP session.
+- ✅ Relay deployed in the lab, Hermes plugin installed in Lemon, and Studio toolset enabled in Discord and Telegram.
+- ✅ Tauri 2 desktop companion (`apps/desktop`) with tray resident mode, concurrent multi-thread management, autostart, and minisign-signed auto-updates.
 
 ### To do
 
-- [ ] Install the plugin into Lemon, add the relay to the lab, and configure his Discord tool set.
-- [ ] Windows and Linux installers, autostart, and the `playtest` skill.
+- [ ] Add the `playtest` skill and update Lemon's `SOUL.md` for proactive Studio playtesting.
 - [ ] Decide on token revocation, so one leaked token does not unpair everyone.
 
 ## License
