@@ -1,6 +1,6 @@
 [package]
 name = "lemon-pairing-desktop"
-version = "0.2.0"
+version = "0.2.1"
 description = "Pair Lemon with remote Roblox Studio instances from a lightweight system tray app."
 authors = ["Fernando Petri"]
 license = "MIT"

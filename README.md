@@ -17,6 +17,35 @@
 
 > **TL;DR:** Lemon plays the games the group builds in Roblox to find the bugs that static analysis and CI cannot. To do that he needs a Studio that a person actually has open, on their own computer, and nobody should have to open a port at home for it. This repository is the bridge between them: a relay in my [lab](https://github.com/Petri-Hub/lab) that Lemon reaches over MCP, a small companion installed on the person's PC, and a page served only through loopback where the person approves the pairing in a few seconds. One Discord thread can pair with several Studios, possibly from different people, and Lemon picks which one to use per call.
 
+## Download
+
+Install the companion on the computer where you open Roblox Studio, then send `/pair` to Lemon in Discord or Telegram.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/windows11/windows11-original.svg" width="56" height="56" alt="Windows" /><br>
+      <strong>Windows 10 or 11</strong><br><br>
+      <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_windows_x64-setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-B6F23A?style=for-the-badge&labelColor=0D1406" /></a><br>
+      <sub>If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>.</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linux/linux-original.svg" width="56" height="56" alt="Linux" /><br>
+      <strong>Linux</strong><br><br>
+      <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_linux_amd64.AppImage"><img alt="Download the AppImage" src="https://img.shields.io/badge/Download_AppImage-B6F23A?style=for-the-badge&labelColor=0D1406" /></a><br>
+      <sub>On Ubuntu or Debian, the <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_linux_amd64.deb"><code>.deb</code> package</a> installs it system-wide.</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="https://cdn.simpleicons.org/apple/A2AAAD" width="56" height="56" alt="macOS" /><br>
+      <strong>macOS</strong><br><br>
+      <img alt="Not available" src="https://img.shields.io/badge/Not_available-D73A49?style=for-the-badge&labelColor=0D1406" /><br>
+      <sub>There is no Mac build yet, because nobody in the group has a Mac to test it on.</sub>
+    </td>
+  </tr>
+</table>
+
+The app updates itself after that. Every version is on the [releases page](https://github.com/Petri-Hub/lemon-pairing/releases).
+
 ## How it works
 
 <p align="center">
@@ -484,7 +513,7 @@ docker run -p 8080:8080 \
 
 The MCP port is meant for Lemon's container and should stay off any public tunnel. Rotating `LEMON_PAIRING_SIGNING_KEY` is the only way to revoke a companion token, and it unpairs everyone at once, so it is a deliberate act rather than a routine one.
 
-The desktop companion ships as Windows (NSIS) and Linux (AppImage / `.deb`) installers on GitHub Releases, with minisign-verified auto-updates via `latest.json`. Closing the window destroys the WebView and leaves only the native Rust bridge and tray icon running in the background.
+The desktop companion ships as Windows (NSIS) and Linux (AppImage / `.deb`) installers on GitHub Releases, with minisign-verified auto-updates via `latest.json`. Release assets keep the same file names from version to version (`assetNamePattern` in `release.yml`), so the links under [Download](#download) always serve the latest installer. Closing the window destroys the WebView and leaves only the native Rust bridge and tray icon running in the background.
 
 ## Security
 

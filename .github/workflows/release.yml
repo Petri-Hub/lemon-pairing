@@ -63,6 +63,8 @@ jobs:
           tagName: v__VERSION__
           releaseName: Lemon Pairing v__VERSION__
           releaseBody: 'Install the latest Lemon Pairing Companion for Windows or Linux. Existing installs update automatically.'
+          # No version in the names, so /releases/latest/download/<name> in the README never goes stale.
+          assetNamePattern: 'Lemon-Pairing_[platform]_[arch][setup][ext]'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
