@@ -36,6 +36,8 @@ pub struct AppConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio_mcp_override: Option<String>,
     #[serde(default)]
+    pub autostart_initialized: bool,
+    #[serde(default)]
     pub threads: Vec<ThreadPairing>,
 }
 
@@ -51,6 +53,7 @@ impl Default for AppConfig {
             version: CONFIG_VERSION,
             relay_url,
             studio_mcp_override: None,
+            autostart_initialized: false,
             threads: Vec::new(),
         }
     }
@@ -99,6 +102,7 @@ pub fn load_config(path: &Path) -> AppConfig {
                 version: CONFIG_VERSION,
                 relay_url: v1.relay_url.clone(),
                 studio_mcp_override: None,
+                autostart_initialized: false,
                 threads: vec![ThreadPairing {
                     id: Uuid::new_v4().to_string(),
                     companion_id: v1.companion_id,
@@ -205,6 +209,7 @@ mod tests {
             version: CONFIG_VERSION,
             relay_url: DEFAULT_RELAY_URL.to_string(),
             studio_mcp_override: None,
+            autostart_initialized: false,
             threads: vec![
                 ThreadPairing {
                     id: "p1".into(),

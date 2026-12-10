@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   disable as disableAutostart,
   enable as enableAutostart,
@@ -55,6 +56,14 @@ export interface MetricsSnapshot {
   totalRssMb: number;
   cpuPercent: number;
   uptimeSecs: number;
+}
+
+export async function minimizeWindow(): Promise<void> {
+  await getCurrentWindow().minimize();
+}
+
+export async function closeToTray(): Promise<void> {
+  await getCurrentWindow().close();
 }
 
 export async function getSnapshot(): Promise<AppSnapshot> {

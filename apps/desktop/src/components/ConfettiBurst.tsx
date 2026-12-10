@@ -9,17 +9,10 @@ interface Particle {
   color: string;
   rotation: number;
   vr: number;
-  alpha: number;
+  life: number;
 }
 
-const COLORS = [
-  '#facc15',
-  '#fde047',
-  '#4ade80',
-  '#38bdf8',
-  '#fb923c',
-  '#f472b6',
-];
+const COLORS = ['#F4BF1A', '#E86A17', '#A4B823', '#3D9956', '#171715'];
 
 export function ConfettiBurst({ trigger }: { trigger: number }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -31,62 +24,58 @@ export function ConfettiBurst({ trigger }: { trigger: number }) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
 
-    const particles: Particle[] = Array.from({ length: 72 }, (_, i) => {
-      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.6;
-      const speed = 5 + Math.random() * 9;
+    const originX = canvas.width / 2;
+    const originY = canvas.height * 0.28;
+    const particles: Particle[] = Array.from({ length: 56 }, (_, i) => {
+      const angle = (Math.PI * 2 * i) / 56 + (Math.random() - 0.5) * 0.4;
+      const speed = 3.2 + Math.random() * 5.8;
       return {
-        x: width / 2 + (Math.random() - 0.5) * 80,
-        y: height * 0.38,
+        x: originX,
+        y: originY,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 2,
-        size: 5 + Math.random() * 5,
-        color: COLORS[i % COLORS.length] ?? '#facc15',
+        vy: Math.sin(angle) * speed - 3.6,
+        size: 4 + Math.random() * 4.5,
+        color: COLORS[i % COLORS.length] ?? '#F4BF1A',
         rotation: Math.random() * Math.PI * 2,
-        vr: (Math.random() - 0.5) * 0.28,
-        alpha: 1,
+        vr: (Math.random() - 0.5) * 0.25,
+        life: 1,
       };
     });
 
-    let frameId = 0;
+    let rafId = 0;
     const tick = () => {
-      ctx.clearRect(0, 0, width, height);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       let alive = 0;
-
       for (const p of particles) {
         p.x += p.vx;
         p.y += p.vy;
-        p.vy += 0.24;
-        p.vx *= 0.99;
+        p.vy += 0.2;
+        p.vx *= 0.985;
         p.rotation += p.vr;
-        p.alpha -= 0.014;
-
-        if (p.alpha <= 0) continue;
+        p.life -= 0.018;
+        if (p.life <= 0) continue;
         alive += 1;
-
         ctx.save();
-        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.globalAlpha = Math.max(0, p.life);
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rotation);
         ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.62);
         ctx.restore();
       }
-
       if (alive > 0) {
-        frameId = requestAnimationFrame(tick);
+        rafId = requestAnimationFrame(tick);
       } else {
-        ctx.clearRect(0, 0, width, height);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
       }
     };
 
-    frameId = requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(tick);
     return () => {
-      cancelAnimationFrame(frameId);
+      cancelAnimationFrame(rafId);
     };
   }, [trigger]);
 

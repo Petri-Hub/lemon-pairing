@@ -27,6 +27,7 @@ use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::{watch, Mutex};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -343,9 +344,11 @@ fn show_or_create_main_window(app: &AppHandle) {
 
     if let Ok(win) = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Lemon Pairing")
-        .inner_size(520.0, 680.0)
-        .min_inner_size(420.0, 540.0)
-        .resizable(true)
+        .inner_size(392.0, 680.0)
+        .resizable(false)
+        .maximizable(false)
+        .decorations(false)
+        .shadow(true)
         .center()
         .build()
     {
@@ -559,7 +562,13 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
             let cfg_file = config_path();
-            let initial_cfg = load_config(&cfg_file);
+            let mut initial_cfg = load_config(&cfg_file);
+            if !initial_cfg.autostart_initialized {
+                if app.autolaunch().enable().is_ok() {
+                    initial_cfg.autostart_initialized = true;
+                    let _ = save_config(&cfg_file, &initial_cfg);
+                }
+            }
             let studio_cmd = resolve_studio_command(initial_cfg.studio_mcp_override.as_deref());
             let (tools_tx, _tools_rx) = watch::channel(Vec::<StudioTool>::new());
 

@@ -83,26 +83,28 @@ fn pairing_page_html() -> &'static str {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lemon Pairing</title>
 <style>
-  :root { color-scheme: dark; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #111317; color: #f3f4f6; font: 15px/1.5 system-ui, sans-serif; }
-  main { width: min(420px, 92vw); background: #1a1d24; border: 1px solid #2b303b; border-radius: 14px; padding: 26px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
-  h1 { margin: 0 0 6px; font-size: 20px; }
-  p { margin: 0 0 18px; color: #9ca3af; font-size: 14px; }
-  input { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid #353b48; background: #111317; color: #f9fafb; font: 600 18px/1 ui-monospace, monospace; letter-spacing: .12em; text-align: center; text-transform: uppercase; }
-  button { width: 100%; margin-top: 14px; padding: 12px; border: 0; border-radius: 10px; background: #facc15; color: #111317; font: 700 15px system-ui, sans-serif; cursor: pointer; }
+  :root { color-scheme: light; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f5f0; color: #171715; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  main { width: min(390px, 90vw); background: #ffffff; border: 1px solid rgba(23,23,21,.08); border-radius: 24px; padding: 28px 24px; box-shadow: 0 8px 28px rgba(23,23,21,.06); }
+  h1 { margin: 0 0 8px; font-size: 21px; letter-spacing: -0.025em; }
+  p { margin: 0 0 20px; color: #6b6a64; font-size: 14px; }
+  input { width: 100%; box-sizing: border-box; padding: 14px 16px; border-radius: 16px; border: 1px solid rgba(23,23,21,.12); background: #faf9f6; color: #171715; font: 600 22px/1 ui-monospace, monospace; letter-spacing: .16em; text-align: center; text-transform: uppercase; }
+  input:focus { outline: none; border-color: rgba(23,23,21,.4); background: #ffffff; }
+  button { width: 100%; margin-top: 14px; padding: 14px; border: 0; border-radius: 999px; background: #f4bf1a; color: #171715; font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  button:hover { background: #e5ae0f; }
   button:disabled { opacity: .6; cursor: wait; }
-  #msg { margin-top: 14px; font-size: 13.5px; min-height: 20px; text-align: center; }
-  .ok { color: #4ade80; }
-  .err { color: #f87171; }
+  #msg { margin-top: 16px; font-size: 13.5px; min-height: 20px; text-align: center; }
+  .ok { color: #2e8540; font-weight: 500; }
+  .err { color: #c93b2b; }
 </style>
 </head>
 <body>
 <main>
-  <h1>🍋 Pair with Lemon</h1>
-  <p>Allow this computer's Roblox Studio to connect to the thread that issued this code.</p>
+  <h1>🍋 Connect to Lemon</h1>
+  <p>Let Lemon playtest in Roblox Studio on this computer for the chat that gave you this code.</p>
   <form id="f">
     <input id="code" autocomplete="off" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH" required>
-    <button id="btn" type="submit">Allow &amp; Pair</button>
+    <button id="btn" type="submit">Connect</button>
   </form>
   <div id="msg"></div>
 </main>
@@ -120,7 +122,7 @@ fn pairing_page_html() -> &'static str {
     e.preventDefault();
     btn.disabled = true;
     msg.className = '';
-    msg.textContent = 'Pairing…';
+    msg.textContent = 'Connecting…';
     try {
       const res = await fetch('/api/pair', {
         method: 'POST',
@@ -128,12 +130,12 @@ fn pairing_page_html() -> &'static str {
         body: JSON.stringify({ code: input.value, allow: true })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'pairing failed');
+      if (!res.ok) throw new Error(data.error || 'Could not connect');
       msg.className = 'ok';
-      msg.textContent = 'Paired with thread ' + data.threadId + '! You can close this tab.';
+      msg.textContent = 'Connected to Lemon! You can close this tab.';
     } catch (err) {
       msg.className = 'err';
-      msg.textContent = err.message || 'Could not pair';
+      msg.textContent = err.message || 'Could not connect';
       btn.disabled = false;
     }
   });
