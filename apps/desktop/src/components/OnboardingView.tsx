@@ -1,10 +1,12 @@
 import { useState, type SyntheticEvent } from 'react';
-import { ChevronLeft, Laptop } from 'lucide-react';
-import lemonMascot from '../assets/lemon.png';
+import { AnimatePresence, motion } from 'motion/react';
+import { ChevronLeft } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { playError, playStep, playTap } from '../lib/sound';
+import { DotLemon } from './DotLemon';
+import { PairCommand, Step } from './ui';
 
 interface OnboardingViewProps {
-  osName: string;
   initialName: string | null;
   onComplete: (profileName: string, openPairAfter: boolean) => Promise<void>;
 }
@@ -13,7 +15,6 @@ const MAX_NAME_LEN = 24;
 const SAFE_NAME_RE = /^[\p{L}0-9 ._-]+$/u;
 
 export function OnboardingView({
-  osName,
   initialName,
   onComplete,
 }: OnboardingViewProps) {
@@ -24,10 +25,6 @@ export function OnboardingView({
   const [saving, setSaving] = useState(false);
 
   const normalizedName = name.trim().replace(/\s+/g, ' ');
-  const previewLabel =
-    normalizedName.length > 0
-      ? `${normalizedName} · ${osName}`
-      : `Roblox Studio (${osName})`;
 
   const validateName = (): string | null => {
     if (normalizedName.length === 0) return t.onboarding.errors.emptyName;
@@ -42,9 +39,11 @@ export function OnboardingView({
     event.preventDefault();
     const validationErr = validateName();
     if (validationErr) {
+      playError();
       setError(validationErr);
       return;
     }
+    playStep();
     setError(null);
     setStep(2);
   };
@@ -52,15 +51,22 @@ export function OnboardingView({
   const finish = async (openPairAfter: boolean) => {
     const validationErr = validateName();
     if (validationErr) {
+      playError();
       setStep(1);
       setError(validationErr);
       return;
+    }
+    if (openPairAfter) {
+      playStep();
+    } else {
+      playTap();
     }
     setSaving(true);
     setError(null);
     try {
       await onComplete(normalizedName, openPairAfter);
     } catch (err) {
+      playError();
       setStep(1);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -68,181 +74,161 @@ export function OnboardingView({
     }
   };
 
-  if (step === 1) {
-    return (
-      <form
-        onSubmit={handleStep1Submit}
-        className="flex h-full flex-col justify-between gap-6"
-      >
-        <div className="space-y-5">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
-            {t.onboarding.stepOf(1, 2)}
-          </div>
-
-          {/* Friendly mascot banner */}
-          <div className="relative overflow-hidden rounded-[24px] border border-[#171715]/[0.06] bg-gradient-to-br from-[#FEF8E2] via-[#FBF1C8] to-[#F7E6A3] px-5 py-5">
-            <div className="relative z-10 max-w-[64%] space-y-2">
-              <h1 className="text-[22px] font-bold leading-[1.15] tracking-[-0.03em] text-[#171715]">
-                {t.onboarding.welcomeTitle}
-              </h1>
-              <p className="text-[13px] leading-[1.45] text-[#55534C]">
-                {t.onboarding.welcomeBody}
-              </p>
-            </div>
-            <img
-              src={lemonMascot}
-              alt="Lemon"
-              draggable={false}
-              className="pointer-events-none absolute -right-2 -bottom-2 h-[126px] w-auto select-none object-contain drop-shadow-[0_8px_14px_rgba(120,90,10,0.16)]"
-            />
-          </div>
-
-          <div className="space-y-3">
-            <label className="block">
-              <div className="mb-1.5 flex items-baseline justify-between">
-                <span className="text-[13px] font-semibold text-[#171715]">
-                  {t.onboarding.nameLabel}
-                </span>
-                <span className="text-[11px] tabular-nums text-[#9A9890]">
-                  {normalizedName.length}/{MAX_NAME_LEN}
-                </span>
-              </div>
-              <input
-                type="text"
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value.slice(0, MAX_NAME_LEN));
-                  if (error) setError(null);
-                }}
-                placeholder={t.onboarding.namePlaceholder}
-                maxLength={MAX_NAME_LEN}
-                autoFocus
-                required
-                className="w-full rounded-[16px] border border-[#171715]/[0.1] bg-white px-4 py-3.5 text-[15px] font-medium text-[#171715] placeholder:font-normal placeholder:text-[#B5B3AB] focus:border-[#171715]/40 focus:outline-none"
-              />
-              <span className="mt-1.5 block text-[11.5px] text-[#8E8C84]">
-                {t.onboarding.nameHint}
-              </span>
-            </label>
-
-            {/* Auto-detected OS preview */}
-            <div className="flex items-center justify-between gap-3 rounded-[16px] bg-white px-4 py-3 ring-1 ring-[#171715]/[0.06]">
-              <div className="min-w-0">
-                <div className="text-[11px] font-medium text-[#8E8C84]">
-                  {t.onboarding.appearsAs}
-                </div>
-                <div className="truncate text-[14px] font-semibold text-[#171715]">
-                  {previewLabel}
-                </div>
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F0EFEA] px-2.5 py-1 text-[11px] font-medium text-[#55544E]">
-                <Laptop className="h-3 w-3" />
-                {t.onboarding.detectedSystem(osName)}
-              </span>
-            </div>
-
-            {error && (
-              <div className="rounded-[14px] bg-[#FDECE9] px-3.5 py-2.5 text-[12.5px] text-[#A82A1D]">
-                {error}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="submit"
-          disabled={normalizedName.length === 0}
-          className="w-full rounded-full bg-[#F4BF1A] px-5 py-3.5 text-[14.5px] font-semibold text-[#171715] shadow-[0_2px_10px_rgba(244,191,26,0.28)] transition hover:bg-[#E5AE0F] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#E7E5DE] disabled:text-[#9A9890] disabled:shadow-none"
-        >
-          {t.onboarding.continueBtn}
-        </button>
-      </form>
-    );
-  }
+  const progress = (current: 1 | 2) => (
+    <div className="flex items-center gap-2.5">
+      <span className="label">
+        <span className="label-index">{String(current).padStart(2, '0')}</span>/
+        02
+      </span>
+      <span className="dot-progress done" />
+      <span className={`dot-progress ${current === 2 ? 'done' : ''}`} />
+    </div>
+  );
 
   return (
-    <div className="flex h-full flex-col justify-between gap-6">
-      <div className="space-y-5">
-        <div className="relative flex items-center justify-center">
+    <AnimatePresence mode="wait" initial={false}>
+      {step === 1 ? (
+        <motion.form
+          key="step-1"
+          initial={{ opacity: 0, x: -12 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -12 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          onSubmit={handleStep1Submit}
+          className="flex flex-1 flex-col gap-3"
+        >
+          {progress(1)}
+
+          <div className="mt-5 space-y-3.5">
+            <h1 className="dots text-[34px] leading-[0.92]">
+              {t.onboarding.welcomeLead}
+              <br />
+              Lemon <span className="text-accent">Pairing</span>
+            </h1>
+            <p className="text-[13px] leading-[1.45] text-ink-2">
+              {t.onboarding.welcomeBody}
+            </p>
+          </div>
+
+          <div className="grid min-h-0 flex-1 place-items-center">
+            <DotLemon size={150} />
+          </div>
+
+          <label className="block">
+            <div className="mb-2 flex items-baseline justify-between">
+              <span className="label">{t.onboarding.nameLabel}</span>
+              <span
+                className={`dots text-[17px] leading-none font-extrabold ${
+                  error ? 'text-err' : 'text-ink-3'
+                }`}
+              >
+                {String(normalizedName.length).padStart(2, '0')}/{MAX_NAME_LEN}
+              </span>
+            </div>
+            <input
+              type="text"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value.slice(0, MAX_NAME_LEN));
+                if (error) setError(null);
+              }}
+              placeholder={t.onboarding.namePlaceholder}
+              maxLength={MAX_NAME_LEN}
+              aria-invalid={error ? true : undefined}
+              autoFocus
+              required
+              className="field h-12 px-3.5 text-[15px] font-medium"
+            />
+          </label>
+
+          {error && (
+            <motion.p
+              role="alert"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="font-mono text-[10px] leading-[1.4] tracking-[0.06em] text-err uppercase"
+            >
+              {error}
+            </motion.p>
+          )}
+
           <button
-            type="button"
-            onClick={() => {
-              setStep(1);
-            }}
-            aria-label={t.onboarding.back}
-            className="absolute left-0 flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#171715] ring-1 ring-[#171715]/[0.08] transition hover:bg-[#ECEAE3]"
+            type="submit"
+            disabled={normalizedName.length === 0}
+            className="btn-primary mt-1 h-[46px] w-full"
           >
-            <ChevronLeft className="h-4 w-4" />
+            {t.onboarding.continueBtn} →
           </button>
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E8C84]">
-            {t.onboarding.stepOf(2, 2)}
-          </span>
-        </div>
-
-        <div className="space-y-1.5 px-0.5">
-          <h1 className="text-[22px] font-bold leading-tight tracking-[-0.03em] text-[#171715]">
-            {t.onboarding.howTitle}
-          </h1>
-          <p className="text-[13.5px] leading-relaxed text-[#6B6A64]">
-            {t.onboarding.howSubtitle}
-          </p>
-        </div>
-
-        <ol className="divide-y divide-[#171715]/[0.08] border-y border-[#171715]/[0.08]">
-          <li className="flex items-start gap-3.5 py-4">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#171715] text-[12px] font-semibold text-white">
-              1
-            </span>
-            <p className="text-[13.5px] leading-snug text-[#3A3935]">
-              {t.onboarding.step1Prefix}{' '}
-              <code className="rounded bg-[#ECEAE3] px-1.5 py-0.5 text-[12px] font-semibold text-[#171715]">
-                /pair
-              </code>{' '}
-              {t.onboarding.step1Suffix}
-            </p>
-          </li>
-          <li className="flex items-start gap-3.5 py-4">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#171715] text-[12px] font-semibold text-white">
-              2
-            </span>
-            <p className="text-[13.5px] leading-snug text-[#3A3935]">
-              {t.onboarding.step2}
-            </p>
-          </li>
-          <li className="flex items-start gap-3.5 py-4">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#171715] text-[12px] font-semibold text-white">
-              3
-            </span>
-            <p className="text-[13.5px] leading-snug text-[#3A3935]">
-              {t.onboarding.step3}
-            </p>
-          </li>
-        </ol>
-      </div>
-
-      <div className="space-y-2.5">
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => {
-            void finish(true);
-          }}
-          className="w-full rounded-full bg-[#F4BF1A] px-5 py-3.5 text-[14.5px] font-semibold text-[#171715] shadow-[0_2px_10px_rgba(244,191,26,0.28)] transition hover:bg-[#E5AE0F] active:scale-[0.99] disabled:opacity-50"
+        </motion.form>
+      ) : (
+        <motion.div
+          key="step-2"
+          initial={{ opacity: 0, x: 14 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 14 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          className="flex flex-1 flex-col justify-between gap-5"
         >
-          {t.onboarding.pairFirstBtn}
-        </button>
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setStep(1);
+                }}
+                aria-label={t.onboarding.back}
+                className="btn-icon"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              {progress(2)}
+            </div>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => {
-            void finish(false);
-          }}
-          className="w-full rounded-full py-2.5 text-[13px] font-medium text-[#6B6A64] transition hover:text-[#171715] disabled:opacity-50"
-        >
-          {t.onboarding.skipToHome}
-        </button>
-      </div>
-    </div>
+            <div className="space-y-2.5">
+              <h1 className="dots text-[30px] leading-[0.95]">
+                {t.onboarding.howTitle}
+              </h1>
+              <p className="text-[12.5px] leading-relaxed text-ink-2">
+                {t.onboarding.howSubtitle}
+              </p>
+            </div>
+
+            <ol className="divide-y divide-line border-y border-line">
+              <Step n={1}>
+                {t.onboarding.step1Prefix} <PairCommand />{' '}
+                {t.onboarding.step1Suffix}
+              </Step>
+              <Step n={2}>{t.onboarding.step2}</Step>
+              <Step n={3}>{t.onboarding.step3}</Step>
+            </ol>
+          </div>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                void finish(true);
+              }}
+              className="btn-primary h-[46px] w-full"
+            >
+              {t.onboarding.pairFirstBtn}
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                void finish(false);
+              }}
+              className="w-full py-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-ink-3 uppercase transition hover:text-ink disabled:opacity-50"
+            >
+              {t.onboarding.skipToHome}
+            </button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

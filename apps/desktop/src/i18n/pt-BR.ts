@@ -2,7 +2,7 @@ import type { Messages } from './en';
 
 export const ptBR: Messages = {
   app: {
-    starting: 'Iniciando o Lemon…',
+    starting: 'Iniciando o Lemon Pairing…',
     minimize: 'Minimizar',
     hideToTray: 'Ocultar na bandeja',
     navHome: 'Início',
@@ -22,15 +22,11 @@ export const ptBR: Messages = {
   onboarding: {
     stepOf: (step: number, total: number) =>
       `Passo ${String(step)} de ${String(total)}`,
-    welcomeTitle: 'Bem-vindo ao Lemon',
+    welcomeLead: 'Bem-vindo ao',
     welcomeBody:
-      'O Lemon ajuda a testar seus jogos direto no Roblox Studio — sem abrir portas ou fazer configurações complicadas.',
+      'Conecte seu Studio ao Lemon. Ele joga seus jogos de Roblox e conta o que encontrou.',
     nameLabel: 'Como o Lemon deve te chamar?',
     namePlaceholder: 'ex.: Petri ou Ana',
-    nameHint:
-      'Até 24 caracteres. Apenas letras, números, espaços, hífen ou ponto.',
-    detectedSystem: (osName: string) => `${osName} detectado`,
-    appearsAs: 'Seu computador aparecerá como',
     continueBtn: 'Continuar',
     howTitle: 'Como conectar um chat',
     howSubtitle:
@@ -53,28 +49,35 @@ export const ptBR: Messages = {
   home: {
     hero: {
       notConnectedBadge: 'Não conectado',
-      notConnectedTitle: 'Conectar ao Lemon',
+      notConnectedTitle: 'Sem chats',
       notConnectedBody:
         'Conecte um chat do Discord ou Telegram para o Lemon testar seu jogo.',
       pausedBadge: 'Pausado',
-      pausedTitle: 'Compartilhamento pausado',
+      pausedTitle: 'Pausado',
       pausedBody:
         'Retome um chat abaixo quando quiser trazer o Lemon de volta.',
       readyBadge: (count: number) =>
         count === 1
           ? 'Pronto · 1 chat ativo'
           : `Pronto · ${String(count)} chats ativos`,
-      readyTitle: 'Pronto para testar',
+      readyTitle: 'Pronto',
       readyBody:
         'O Roblox Studio está aberto e o Lemon já pode jogar e testar.',
       waitingStudioBadge: 'Aguardando o Studio',
-      waitingStudioTitle: 'Abra o Roblox Studio',
+      waitingStudioTitle: 'Abra o Studio',
       waitingStudioBody:
-        'O Lemon conecta automaticamente assim que você abrir um jogo no Studio.',
+        'Abra um jogo no Roblox Studio. O Lemon Pairing conecta sozinho.',
       connectingBadge: 'Conectando',
-      connectingTitle: 'Falando com o Lemon…',
+      connectingTitle: 'Conectando',
       connectingBody: 'Studio aberto. Reconectando seus chats pareados agora.',
     },
+    studioLabel: 'Studio',
+    stats: {
+      chats: 'Chats',
+      live: 'Ativos',
+      lastUse: 'Último uso',
+    },
+    weekRuler: 'Último uso nos últimos 7 dias',
     pairCtaTitle: 'Conectar um chat',
     pairCtaHint: 'Envie /pair no Discord ou Telegram para gerar um código',
     howToStart: 'Como começar',
@@ -151,6 +154,8 @@ export const ptBR: Messages = {
     languageAuto: 'Sistema',
     languageEn: 'English',
     languagePt: 'Português',
+    soundsTitle: 'Sons da interface',
+    soundsHint: 'Toques suaves ao interagir com o app',
     startAtLogin: 'Abrir ao iniciar o PC',
     startAtLoginHint: 'Fica pronto na bandeja assim que você liga o computador',
     appUpdates: 'Atualizações',
@@ -170,9 +175,10 @@ export const ptBR: Messages = {
     restartHint: 'Fechar e abrir o Lemon Pairing do zero',
     restartBtn: 'Reiniciar',
     capabilitiesTitle: 'O que o Lemon pode fazer',
-    capabilitiesActive: (count: number) =>
-      `${String(count)} de 9 ações de teste ativas agora`,
-    capabilitiesDefault: '9 ações de teste permitidas · Publicação bloqueada',
+    capabilitiesActive: (count: number, total: number) =>
+      `${String(count)} de ${String(total)} ações de teste prontas agora`,
+    capabilitiesDefault: (total: number) =>
+      `${String(total)} ações de teste permitidas · Publicação bloqueada`,
     capabilitiesSafety:
       'Publicar jogos, enviar assets e apagar objetos são sempre bloqueados.',
     capabilitiesReadyTip: 'Pronto no Studio',

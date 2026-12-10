@@ -1,9 +1,12 @@
-import { useState } from 'react';
-import { ChevronRight, Pause, Play, Plus, Trash2 } from 'lucide-react';
-import lemonMascot from '../assets/lemon.png';
+import { useState, type ReactNode } from 'react';
+import { motion } from 'motion/react';
+import { Pause, Play, Trash2 } from 'lucide-react';
 import { formatThreadActivity, useI18n } from '../i18n';
 import type { Messages } from '../i18n/en';
+import { playRemove, playStep, playTap, playToggle } from '../lib/sound';
 import type { AppSnapshot, ThreadView } from '../lib/tauri';
+import { DotLemon } from './DotLemon';
+import { PairCommand, SectionLabel, Step } from './ui';
 
 interface HomeViewProps {
   snapshot: AppSnapshot;
@@ -12,16 +15,31 @@ interface HomeViewProps {
   onUnpairThread: (id: string) => Promise<void>;
 }
 
+type Tone = 'live' | 'wait' | 'idle';
+
+const CHIP_TONE: Record<Tone, string> = {
+  live: 'border-accent/35 text-accent',
+  wait: 'border-wait/35 text-wait',
+  idle: '',
+};
+
+const LED_TONE: Record<Tone, string> = {
+  live: 'led-live',
+  wait: 'led-wait',
+  idle: '',
+};
+
 interface HeroCopy {
-  badgeText: string;
-  dotColor: string;
-  badgeBg: string;
-  badgeTextColor: string;
+  tone: Tone;
+  badge: string;
   headline: string;
   description: string;
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 function getHeroCopy(snapshot: AppSnapshot, t: Messages): HeroCopy {
+  const hero = t.home.hero;
   const total = snapshot.threads.length;
   const connected = snapshot.threads.filter(
     (item) => item.enabled && item.status === 'connected',
@@ -30,104 +48,120 @@ function getHeroCopy(snapshot: AppSnapshot, t: Messages): HeroCopy {
 
   if (total === 0) {
     return {
-      badgeText: t.home.hero.notConnectedBadge,
-      dotColor: 'bg-[#9A9890]',
-      badgeBg: 'bg-white/75',
-      badgeTextColor: 'text-[#55544E]',
-      headline: t.home.hero.notConnectedTitle,
-      description: t.home.hero.notConnectedBody,
+      tone: 'idle',
+      badge: hero.notConnectedBadge,
+      headline: hero.notConnectedTitle,
+      description: hero.notConnectedBody,
     };
   }
 
   if (enabled === 0) {
     return {
-      badgeText: t.home.hero.pausedBadge,
-      dotColor: 'bg-[#B86B11]',
-      badgeBg: 'bg-white/80',
-      badgeTextColor: 'text-[#8C520C]',
-      headline: t.home.hero.pausedTitle,
-      description: t.home.hero.pausedBody,
+      tone: 'idle',
+      badge: hero.pausedBadge,
+      headline: hero.pausedTitle,
+      description: hero.pausedBody,
     };
   }
 
   if (snapshot.studio.online && connected > 0) {
     return {
-      badgeText: t.home.hero.readyBadge(connected),
-      dotColor: 'bg-[#2E8540]',
-      badgeBg: 'bg-white/85',
-      badgeTextColor: 'text-[#1F632E]',
-      headline: t.home.hero.readyTitle,
-      description: t.home.hero.readyBody,
+      tone: 'live',
+      badge: hero.readyBadge(connected),
+      headline: hero.readyTitle,
+      description: hero.readyBody,
     };
   }
 
   if (!snapshot.studio.online) {
     return {
-      badgeText: t.home.hero.waitingStudioBadge,
-      dotColor: 'bg-[#E86A17]',
-      badgeBg: 'bg-white/85',
-      badgeTextColor: 'text-[#B54F0D]',
-      headline: t.home.hero.waitingStudioTitle,
-      description: t.home.hero.waitingStudioBody,
+      tone: 'wait',
+      badge: hero.waitingStudioBadge,
+      headline: hero.waitingStudioTitle,
+      description: hero.waitingStudioBody,
     };
   }
 
   return {
-    badgeText: t.home.hero.connectingBadge,
-    dotColor: 'bg-[#E86A17] animate-pulse',
-    badgeBg: 'bg-white/85',
-    badgeTextColor: 'text-[#B54F0D]',
-    headline: t.home.hero.connectingTitle,
-    description: t.home.hero.connectingBody,
+    tone: 'wait',
+    badge: hero.connectingBadge,
+    headline: hero.connectingTitle,
+    description: hero.connectingBody,
   };
 }
 
-/** Middle-truncates long Discord/Telegram IDs so both ends stay recognizable (e.g. "1580…3819"). */
-function formatChatId(threadId: string, prefix: string): string {
+/** Shorter words get bigger dots; long ones wrap at a smaller size. */
+function headlineSize(headline: string): string {
+  if (headline.length <= 6) return 'text-[48px]';
+  if (headline.length <= 8) return 'text-[38px]';
+  return 'text-[30px]';
+}
+
+function formatChatId(threadId: string, prefix: string): ReactNode {
   if (threadId.length <= 10) return `${prefix} ${threadId}`;
-  return `${prefix} ${threadId.slice(0, 4)}…${threadId.slice(-4)}`;
+  return (
+    <>
+      {prefix} {threadId.slice(0, 4)}
+      <span className="text-ink-3">…</span>
+      {threadId.slice(-4)}
+    </>
+  );
+}
+
+/** Compact age of the most recent use across chats, e.g. 4M, 2H, 3D. */
+function lastUseShort(threads: ThreadView[]): string {
+  const times = threads
+    .map((thread) => Date.parse(thread.lastUsedAt ?? ''))
+    .filter((ms) => Number.isFinite(ms));
+  if (times.length === 0) return '—';
+  const mins = Math.floor(
+    Math.max(0, Date.now() - Math.max(...times)) / 60_000,
+  );
+  if (mins < 1) return '0M';
+  if (mins < 60) return `${String(mins)}M`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${String(hours)}H`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${String(days)}D`;
+  return `${String(Math.floor(days / 7))}W`;
+}
+
+/** Where the last use falls on a one-week ruler, 100 meaning now. */
+function weekPosition(lastUsedAt: string | null): number | null {
+  const ms = Date.parse(lastUsedAt ?? '');
+  if (!Number.isFinite(ms)) return null;
+  const age = Math.max(0, Date.now() - ms);
+  return Math.max(0, 1 - age / WEEK_MS) * 100;
 }
 
 function humanStatus(
   thread: ThreadView,
   t: Messages,
-): {
-  label: string;
-  dot: string;
-  tone: string;
-} {
+): { label: string; led: string; tone: string } {
   if (!thread.enabled || thread.status === 'paused') {
-    return {
-      label: t.home.status.paused,
-      dot: 'bg-[#B8B5AC]',
-      tone: 'text-[#85837B]',
-    };
+    return { label: t.home.status.paused, led: '', tone: 'text-ink-2' };
   }
   switch (thread.status) {
     case 'connected':
       return {
         label: t.home.status.connected,
-        dot: 'bg-[#2E8540]',
-        tone: 'text-[#2E8540]',
+        led: 'led-live',
+        tone: 'text-ink-2',
       };
     case 'connecting':
       return {
         label: t.home.status.connecting,
-        dot: 'bg-[#E86A17] animate-pulse',
-        tone: 'text-[#B54F0D]',
+        led: 'led-wait animate-pulse',
+        tone: 'text-wait',
       };
     case 'reconnecting':
       return {
         label: t.home.status.reconnecting,
-        dot: 'bg-[#E86A17] animate-pulse',
-        tone: 'text-[#B54F0D]',
+        led: 'led-wait animate-pulse',
+        tone: 'text-wait',
       };
     case 'error':
-      return {
-        label: t.home.status.error,
-        dot: 'bg-[#C93B2B]',
-        tone: 'text-[#C93B2B]',
-      };
+      return { label: t.home.status.error, led: 'led-error', tone: 'text-err' };
   }
 }
 
@@ -141,8 +175,12 @@ export function HomeView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const hero = getHeroCopy(snapshot, t);
+  const liveCount = snapshot.threads.filter(
+    (item) => item.enabled && item.status === 'connected',
+  ).length;
 
   const handleToggle = async (thread: ThreadView) => {
+    playToggle(!thread.enabled);
     setBusyId(thread.id);
     setConfirmRemoveId(null);
     try {
@@ -153,6 +191,7 @@ export function HomeView({
   };
 
   const handleConfirmRemove = async (id: string) => {
+    playRemove();
     setBusyId(id);
     try {
       await onUnpairThread(id);
@@ -162,233 +201,261 @@ export function HomeView({
     }
   };
 
+  const startPair = () => {
+    playStep();
+    onStartPair();
+  };
+
   return (
-    <div className="space-y-5">
-      {/* Hero Status Stage */}
-      <section className="relative overflow-hidden rounded-[24px] border border-[#171715]/[0.06] bg-gradient-to-br from-[#FEF8E2] via-[#FBF1C8] to-[#F7E6A3] px-5 py-5 shadow-[0_2px_10px_rgba(23,23,21,0.04)]">
-        <div className="relative z-10 max-w-[63%] space-y-2.5">
-          <div
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${hero.badgeBg} ${hero.badgeTextColor}`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${hero.dotColor}`} />
-            {hero.badgeText}
-          </div>
-
-          <h1 className="text-[22px] font-bold leading-[1.15] tracking-[-0.03em] text-[#171715]">
-            {hero.headline}
-          </h1>
-
-          <p className="text-[13px] leading-[1.45] text-[#55534C]">
-            {hero.description}
-          </p>
+    <div className="space-y-2.5">
+      {/* Studio status */}
+      <section className="tile p-3">
+        <div className="flex items-center justify-between gap-2">
+          <SectionLabel index="01">{t.home.studioLabel}</SectionLabel>
+          <span className={`chip ${CHIP_TONE[hero.tone]}`}>
+            <span className={`led ${LED_TONE[hero.tone]}`} />
+            {hero.badge}
+          </span>
         </div>
 
-        <img
-          src={lemonMascot}
-          alt="Lemon"
-          draggable={false}
-          className="pointer-events-none absolute -right-2 -bottom-2 h-[132px] w-auto select-none object-contain drop-shadow-[0_8px_14px_rgba(120,90,10,0.16)]"
-        />
+        <div className="my-3.5 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1
+              className={`dots leading-[0.88] ${headlineSize(hero.headline)} ${
+                hero.tone === 'live' ? 'text-accent' : 'text-ink'
+              }`}
+            >
+              {hero.headline}
+            </h1>
+            <p className="mt-2.5 max-w-[180px] text-[12.5px] leading-[1.45] text-ink-2">
+              {hero.description}
+            </p>
+          </div>
+          <motion.div
+            initial={{ y: 6, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ duration: 0.25, ease: 'easeOut' }}
+          >
+            <DotLemon size={84} dim={hero.tone !== 'live'} />
+          </motion.div>
+        </div>
+
+        <div className="grid grid-cols-3 border-t border-line pt-2.5">
+          {(
+            [
+              [
+                t.home.stats.chats,
+                String(snapshot.threads.length).padStart(2, '0'),
+                '',
+              ],
+              [
+                t.home.stats.live,
+                String(liveCount).padStart(2, '0'),
+                liveCount > 0 ? 'text-accent' : 'text-ink-3',
+              ],
+              [t.home.stats.lastUse, lastUseShort(snapshot.threads), ''],
+            ] as const
+          ).map(([label, value, tone], idx) => (
+            <div
+              key={label}
+              className={`flex flex-col gap-2 ${
+                idx > 0 ? 'border-l border-line pl-3' : ''
+              }`}
+            >
+              <span className="label">{label}</span>
+              <span className={`dots text-[22px] leading-none ${tone}`}>
+                {value}
+              </span>
+            </div>
+          ))}
+        </div>
       </section>
 
-      {/* Main Content: Connected Chats OR First-Run Guide */}
       {snapshot.threads.length === 0 ? (
-        <section className="space-y-5 px-0.5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-[#171715]">
-            {t.home.howToStart}
-          </h2>
+        <section className="space-y-3 pt-1">
+          <SectionLabel index="02">{t.home.howToStart}</SectionLabel>
 
-          <ol className="divide-y divide-[#171715]/[0.08] border-y border-[#171715]/[0.08]">
-            <li className="flex items-start gap-3.5 py-3.5">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ECEAE3] text-[12px] font-semibold text-[#171715]">
-                1
-              </span>
-              <p className="text-[13.5px] leading-snug text-[#3A3935]">
-                {t.home.empty.step1Prefix}{' '}
-                <code className="rounded bg-[#ECEAE3] px-1.5 py-0.5 text-[12px] font-semibold text-[#171715]">
-                  /pair
-                </code>{' '}
-                {t.home.empty.step1Suffix}
-              </p>
-            </li>
-            <li className="flex items-start gap-3.5 py-3.5">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ECEAE3] text-[12px] font-semibold text-[#171715]">
-                2
-              </span>
-              <p className="text-[13.5px] leading-snug text-[#3A3935]">
-                {t.home.empty.step2}
-              </p>
-            </li>
-            <li className="flex items-start gap-3.5 py-3.5">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ECEAE3] text-[12px] font-semibold text-[#171715]">
-                3
-              </span>
-              <p className="text-[13.5px] leading-snug text-[#3A3935]">
-                {t.home.empty.step3Prefix}{' '}
-                <span className="font-medium text-[#171715]">
-                  {t.home.empty.step3Highlight}
-                </span>{' '}
-                {t.home.empty.step3Suffix}
-              </p>
-            </li>
+          <ol className="divide-y divide-line border-y border-line">
+            <Step n={1}>
+              {t.home.empty.step1Prefix} <PairCommand />{' '}
+              {t.home.empty.step1Suffix}
+            </Step>
+            <Step n={2}>{t.home.empty.step2}</Step>
+            <Step n={3}>
+              {t.home.empty.step3Prefix}{' '}
+              <span className="font-medium text-ink">
+                {t.home.empty.step3Highlight}
+              </span>{' '}
+              {t.home.empty.step3Suffix}
+            </Step>
           </ol>
 
           <button
             type="button"
-            onClick={onStartPair}
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-[#F4BF1A] px-5 py-3.5 text-[14.5px] font-semibold text-[#171715] shadow-[0_2px_8px_rgba(244,191,26,0.3)] transition hover:bg-[#E5AE0F] active:scale-[0.99]"
+            onClick={startPair}
+            className="btn-primary h-[46px] w-full"
           >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            {t.home.empty.cta}
+            + {t.home.empty.cta}
           </button>
         </section>
       ) : (
         <>
-          {/* Explicit, unmissable Pair CTA */}
+          {/* Pair call to action */}
           <button
             type="button"
-            onClick={onStartPair}
-            className="group flex w-full items-center justify-between gap-3 rounded-[20px] bg-white px-4 py-3.5 text-left ring-1 ring-[#171715]/[0.07] transition hover:bg-[#FAF9F5] active:scale-[0.99]"
+            onClick={startPair}
+            className="group flex w-full items-center gap-3 border border-accent bg-accent p-2.5 text-left text-accent-ink shadow-[4px_4px_0_var(--color-accent-shadow)] transition hover:bg-accent-hover active:translate-x-0.5 active:translate-y-0.5 active:shadow-[2px_2px_0_var(--color-accent-shadow)]"
           >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F4BF1A] text-[#171715] transition group-hover:bg-[#E5AE0F]">
-                <Plus className="h-4.5 w-4.5" strokeWidth={2.5} />
+            <span className="grid h-[34px] w-[34px] shrink-0 place-items-center bg-accent-ink font-mono text-[20px] font-bold text-accent">
+              +
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[14px] leading-tight font-bold">
+                {t.home.pairCtaTitle}
               </span>
-              <div className="min-w-0">
-                <div className="text-[14.5px] font-semibold tracking-[-0.015em] text-[#171715]">
-                  {t.home.pairCtaTitle}
-                </div>
-                <div className="truncate text-[12px] text-[#7A7871]">
-                  {t.home.pairCtaHint}
-                </div>
-              </div>
-            </div>
-            <ChevronRight className="h-4 w-4 shrink-0 text-[#9A9890] transition group-hover:translate-x-0.5 group-hover:text-[#171715]" />
+              <span className="mt-0.5 block text-[11px] leading-snug opacity-75">
+                {t.home.pairCtaHint}
+              </span>
+            </span>
           </button>
 
-          {/* Flat Hairline List of Connected Chats */}
-          <section className="space-y-2">
-            <div className="flex items-baseline gap-2 px-0.5 pb-1">
-              <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#171715]">
-                {t.home.connectedChats}
-              </h2>
-              <span className="text-[12px] font-medium tabular-nums text-[#9A9890]">
-                {snapshot.threads.length}
+          {/* Connected chats */}
+          <section className="pt-1.5">
+            <div className="mb-2 flex items-baseline justify-between px-0.5">
+              <SectionLabel index="02">{t.home.connectedChats}</SectionLabel>
+              <span className="label">
+                {String(snapshot.threads.length).padStart(2, '0')}
               </span>
             </div>
 
-            <ul className="divide-y divide-[#171715]/[0.08] border-t border-[#171715]/[0.08]">
-              {snapshot.threads.map((thread) => {
+            <ul>
+              {snapshot.threads.map((thread, idx) => {
                 const status = humanStatus(thread, t);
                 const activity = formatThreadActivity(
                   thread.lastUsedAt,
                   thread.pairedAt,
                   t,
                 );
+                const position = weekPosition(thread.lastUsedAt);
                 const busy = busyId === thread.id;
                 const confirming = confirmRemoveId === thread.id;
 
                 return (
-                  <li
+                  <motion.li
                     key={thread.id}
-                    className="flex items-center justify-between gap-3 px-0.5 py-3.5"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.18,
+                      delay: Math.min(idx * 0.04, 0.16),
+                    }}
+                    className="border-t border-line px-0.5 pt-2.5 pb-2.5"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`h-2 w-2 shrink-0 rounded-full ${status.dot}`}
-                        />
-                        <span
-                          title={thread.threadId}
-                          className="truncate text-[14.5px] font-semibold tracking-[-0.01em] tabular-nums text-[#171715]"
-                        >
-                          {formatChatId(thread.threadId, t.home.chatPrefix)}
-                        </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className={`led ${status.led}`} />
+                          <span
+                            title={thread.threadId}
+                            className="truncate font-mono text-[13px] font-semibold"
+                          >
+                            {formatChatId(thread.threadId, t.home.chatPrefix)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 ml-3.5 truncate font-mono text-[9.5px] tracking-[0.12em] uppercase">
+                          <span className={status.tone}>{status.label}</span>
+                          <span className="text-ink-3"> · </span>
+                          <span
+                            className={
+                              activity.stale ? 'text-wait' : 'text-ink-2'
+                            }
+                          >
+                            {activity.label}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 pl-4 text-[12px]">
-                        <span className={`font-medium ${status.tone}`}>
-                          {status.label}
-                        </span>
-                        <span className="text-[#C5C3BC]">·</span>
-                        <span
-                          className={
-                            activity.stale
-                              ? 'font-medium text-[#B86B11]'
-                              : 'text-[#8E8C84]'
-                          }
-                        >
-                          {activity.label}
-                        </span>
-                      </div>
+                      {confirming ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              void handleConfirmRemove(thread.id);
+                            }}
+                            className="btn-ghost border-err bg-err text-black hover:bg-err/85"
+                          >
+                            {t.home.actions.remove}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              playTap();
+                              setConfirmRemoveId(null);
+                            }}
+                            className="btn-ghost"
+                          >
+                            {t.home.actions.cancel}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              void handleToggle(thread);
+                            }}
+                            title={
+                              thread.enabled
+                                ? t.home.actions.pauseTooltip
+                                : t.home.actions.resumeTooltip
+                            }
+                            aria-label={
+                              thread.enabled
+                                ? t.home.actions.pauseTooltip
+                                : t.home.actions.resumeTooltip
+                            }
+                            className="btn-icon"
+                          >
+                            {thread.enabled ? (
+                              <Pause className="h-3.5 w-3.5" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5 text-accent" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              playTap();
+                              setConfirmRemoveId(thread.id);
+                            }}
+                            title={t.home.actions.disconnectTooltip}
+                            aria-label={t.home.actions.disconnectTooltip}
+                            className="btn-icon hover:text-err"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    {confirming ? (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            void handleConfirmRemove(thread.id);
+                    <div
+                      className="ticks mt-2.5 ml-3.5"
+                      title={t.home.weekRuler}
+                    >
+                      {position !== null && (
+                        <i
+                          className={activity.stale ? 'stale' : ''}
+                          style={{
+                            left: `max(0px, calc(${String(position)}% - 9px))`,
                           }}
-                          className="rounded-full bg-[#C93B2B] px-3 py-1.5 text-[12px] font-medium text-white transition hover:bg-[#B23223] disabled:opacity-50"
-                        >
-                          {t.home.actions.remove}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setConfirmRemoveId(null);
-                          }}
-                          className="rounded-full bg-[#ECEAE3] px-2.5 py-1.5 text-[12px] font-medium text-[#55544E] transition hover:bg-[#E2DFD6]"
-                        >
-                          {t.home.actions.cancel}
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            void handleToggle(thread);
-                          }}
-                          title={
-                            thread.enabled
-                              ? t.home.actions.pauseTooltip
-                              : t.home.actions.resumeTooltip
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#171715] ring-1 ring-[#171715]/[0.09] transition hover:bg-[#ECEAE3] disabled:opacity-50"
-                        >
-                          {thread.enabled ? (
-                            <>
-                              <Pause className="h-3 w-3 text-[#6B6A64]" />
-                              {t.home.actions.pause}
-                            </>
-                          ) : (
-                            <>
-                              <Play className="h-3 w-3 text-[#2E8540]" />
-                              {t.home.actions.resume}
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setConfirmRemoveId(thread.id);
-                          }}
-                          title={t.home.actions.disconnectTooltip}
-                          aria-label={t.home.actions.disconnectTooltip}
-                          className="flex h-7 w-7 items-center justify-center rounded-full text-[#9A9890] transition hover:bg-[#FDECE9] hover:text-[#C93B2B] disabled:opacity-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </li>
+                        />
+                      )}
+                    </div>
+                  </motion.li>
                 );
               })}
             </ul>

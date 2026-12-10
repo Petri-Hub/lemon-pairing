@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { ConfettiBurst } from './components/ConfettiBurst';
 import { HomeView } from './components/HomeView';
@@ -7,6 +8,14 @@ import { PairView } from './components/PairView';
 import { SettingsView } from './components/SettingsView';
 import { TitleBar } from './components/TitleBar';
 import { I18nProvider, useI18n, type LanguagePreference } from './i18n';
+import {
+  isSoundEnabled,
+  playError,
+  playSuccess,
+  playTap,
+  playToggle,
+  setSoundEnabled,
+} from './lib/sound';
 import {
   checkUpdate,
   completeOnboarding,
@@ -39,6 +48,9 @@ function AppShell({
   const { t } = useI18n();
   const [view, setView] = useState<ActiveView>('home');
   const [autostart, setAutostartState] = useState(true);
+  const [soundsEnabled, setSoundsEnabledState] = useState<boolean>(() =>
+    isSoundEnabled(),
+  );
   const [confettiCount, setConfettiCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<
@@ -63,6 +75,7 @@ function AppShell({
 
     let unlistenPair: (() => void) | undefined;
     void onPairingSucceeded(() => {
+      playSuccess();
       setConfettiCount((c) => c + 1);
       setView('home');
       showToast(t.toast.connected);
@@ -99,8 +112,18 @@ function AppShell({
     await onRefresh();
   };
 
+  const handleToggleSounds = () => {
+    const next = !soundsEnabled;
+    setSoundEnabled(next);
+    setSoundsEnabledState(next);
+    if (next) {
+      playToggle(true);
+    }
+  };
+
   const handlePair = async (code: string) => {
     await pairWithCode(code);
+    playSuccess();
     setConfettiCount((c) => c + 1);
     setView('home');
     showToast(t.toast.connected);
@@ -150,6 +173,7 @@ function AppShell({
         await pendingUpdate.downloadAndInstall();
         await restartApp();
       } catch (err) {
+        playError();
         setUpdateState('idle');
         showToast(err instanceof Error ? err.message : t.toast.updateFailed);
       }
@@ -160,6 +184,7 @@ function AppShell({
     try {
       const update = await checkUpdate();
       if (update) {
+        playSuccess();
         setPendingUpdate(update);
         setUpdateState('available');
         showToast(t.toast.updateReady(update.version));
@@ -168,6 +193,7 @@ function AppShell({
         showToast(t.toast.upToDate);
       }
     } catch {
+      playError();
       setUpdateState('idle');
       showToast(t.toast.updateCheckFailed);
     }
@@ -176,108 +202,143 @@ function AppShell({
   const needsOnboarding = snapshot !== null && !snapshot.onboardingCompleted;
   const showBottomNav =
     !needsOnboarding && view !== 'pair' && snapshot !== null;
+  const activeKey =
+    snapshot === null ? 'loading' : needsOnboarding ? 'onboarding' : view;
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden rounded-[24px] border border-[#171715]/[0.12] bg-[#F6F5F0] text-[#171715]">
-      <ConfettiBurst trigger={confettiCount} />
+    <MotionConfig reducedMotion="user">
+      <div className="relative flex h-full w-full flex-col overflow-hidden border border-line-hard bg-app bg-[radial-gradient(90%_35%_at_50%_0%,#111_0%,transparent_100%)] text-ink">
+        <div className="dot-field" />
+        <ConfettiBurst trigger={confettiCount} />
 
-      <TitleBar />
+        <TitleBar />
 
-      {toast && (
-        <div
-          role="status"
-          className="pointer-events-none fixed top-12 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#171715] px-3.5 py-1.5 text-[12px] font-medium text-white shadow-md"
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              key="toast"
+              role="status"
+              initial={{ opacity: 0, y: -10, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+              className="pointer-events-none fixed top-12 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap border border-accent bg-black px-3 py-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-accent uppercase shadow-[4px_4px_0_var(--color-accent-shadow)]"
+            >
+              {toast}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <main
+          className={`relative flex-1 overflow-y-auto px-3 pt-3 ${
+            showBottomNav ? 'pb-16' : 'pb-4'
+          }`}
         >
-          {toast}
-        </div>
-      )}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeKey}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+              className="flex min-h-full flex-col"
+            >
+              {snapshot === null ? (
+                <div className="label flex flex-1 items-center justify-center">
+                  {t.app.starting}
+                </div>
+              ) : needsOnboarding ? (
+                <OnboardingView
+                  initialName={snapshot.profileName}
+                  onComplete={handleCompleteOnboarding}
+                />
+              ) : view === 'pair' ? (
+                <PairView
+                  machineLabel={snapshot.machineLabel}
+                  onPair={handlePair}
+                  onBack={() => {
+                    setView('home');
+                  }}
+                />
+              ) : view === 'settings' ? (
+                <SettingsView
+                  snapshot={snapshot}
+                  autostart={autostart}
+                  soundsEnabled={soundsEnabled}
+                  updateState={updateState}
+                  updateVersion={pendingUpdate?.version ?? null}
+                  onSaveProfileName={handleSaveProfileName}
+                  onChangeLanguage={handleChangeLanguage}
+                  onToggleSounds={handleToggleSounds}
+                  onToggleAutostart={handleToggleAutostart}
+                  onCheckOrInstallUpdate={handleCheckOrInstallUpdate}
+                  onReconnect={handleReconnect}
+                  onRestart={restartApp}
+                  onSaveSettings={handleSaveSettings}
+                  onCopyDiagnostics={handleCopyDiagnostics}
+                />
+              ) : (
+                <HomeView
+                  snapshot={snapshot}
+                  onStartPair={() => {
+                    setView('pair');
+                  }}
+                  onToggleThread={handleToggleThread}
+                  onUnpairThread={handleUnpairThread}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
 
-      <main
-        className={`flex-1 overflow-y-auto px-5 pt-1 ${
-          showBottomNav ? 'pb-24' : 'pb-6'
-        }`}
-      >
-        {snapshot === null ? (
-          <div className="flex h-full items-center justify-center text-[13px] text-[#8E8C84]">
-            {t.app.starting}
-          </div>
-        ) : needsOnboarding ? (
-          <OnboardingView
-            osName={snapshot.osName}
-            initialName={snapshot.profileName}
-            onComplete={handleCompleteOnboarding}
-          />
-        ) : view === 'pair' ? (
-          <PairView
-            machineLabel={snapshot.machineLabel}
-            onPair={handlePair}
-            onBack={() => {
-              setView('home');
-            }}
-          />
-        ) : view === 'settings' ? (
-          <SettingsView
-            snapshot={snapshot}
-            autostart={autostart}
-            updateState={updateState}
-            updateVersion={pendingUpdate?.version ?? null}
-            onSaveProfileName={handleSaveProfileName}
-            onChangeLanguage={handleChangeLanguage}
-            onToggleAutostart={handleToggleAutostart}
-            onCheckOrInstallUpdate={handleCheckOrInstallUpdate}
-            onReconnect={handleReconnect}
-            onRestart={restartApp}
-            onSaveSettings={handleSaveSettings}
-            onCopyDiagnostics={handleCopyDiagnostics}
-          />
-        ) : (
-          <HomeView
-            snapshot={snapshot}
-            onStartPair={() => {
-              setView('pair');
-            }}
-            onToggleThread={handleToggleThread}
-            onUnpairThread={handleUnpairThread}
-          />
+        {showBottomNav && (
+          <>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[70px] bg-gradient-to-t from-app from-50% to-transparent" />
+            <nav
+              aria-label="Primary"
+              className="absolute inset-x-0 bottom-0 grid grid-cols-2 border-t border-line bg-black"
+            >
+              {(
+                [
+                  ['home', t.app.navHome],
+                  ['settings', t.app.navSettings],
+                ] as const
+              ).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-current={view === tab ? 'page' : undefined}
+                  onClick={() => {
+                    if (view !== tab) {
+                      playTap();
+                      setView(tab);
+                    }
+                  }}
+                  className={`relative z-10 py-[13px] font-mono text-[10.5px] font-semibold tracking-[0.16em] uppercase transition-colors ${
+                    view === tab
+                      ? 'text-accent-ink'
+                      : 'text-ink-3 hover:text-ink'
+                  }`}
+                >
+                  {view === tab && (
+                    <motion.span
+                      layoutId="nav-active"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 520,
+                        damping: 40,
+                      }}
+                      className="absolute inset-0 -z-10 bg-accent"
+                    />
+                  )}
+                  {label}
+                </button>
+              ))}
+            </nav>
+          </>
         )}
-      </main>
-
-      {showBottomNav && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center rounded-b-[24px] bg-gradient-to-t from-[#F6F5F0] via-[#F6F5F0]/90 to-transparent pt-6 pb-4">
-          <nav
-            aria-label="Primary"
-            className="pointer-events-auto inline-flex items-center rounded-full bg-[#171715] p-1 shadow-[0_8px_24px_rgba(23,23,21,0.18)]"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setView('home');
-              }}
-              className={`rounded-full px-6 py-2 text-[13px] font-semibold transition ${
-                view === 'home'
-                  ? 'bg-white text-[#171715] shadow-xs'
-                  : 'text-[#B5B3AB] hover:text-white'
-              }`}
-            >
-              {t.app.navHome}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setView('settings');
-              }}
-              className={`rounded-full px-6 py-2 text-[13px] font-semibold transition ${
-                view === 'settings'
-                  ? 'bg-white text-[#171715] shadow-xs'
-                  : 'text-[#B5B3AB] hover:text-white'
-              }`}
-            >
-              {t.app.navSettings}
-            </button>
-          </nav>
-        </div>
-      )}
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
 

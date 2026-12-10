@@ -406,7 +406,7 @@ fn show_or_create_main_window(app: &AppHandle) {
 
     if let Ok(win) = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Lemon Pairing")
-        .inner_size(392.0, 680.0)
+        .inner_size(340.0, 580.0)
         .resizable(false)
         .maximizable(false)
         .decorations(false)

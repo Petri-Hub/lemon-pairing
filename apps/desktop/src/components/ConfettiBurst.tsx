@@ -12,7 +12,7 @@ interface Particle {
   life: number;
 }
 
-const COLORS = ['#F4BF1A', '#E86A17', '#A4B823', '#3D9956', '#171715'];
+const COLORS = ['#B6F23A', '#E4F22A', '#F4F4F2', '#5A9E2C', '#F5D90A'];
 
 export function ConfettiBurst({ trigger }: { trigger: number }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -38,7 +38,7 @@ export function ConfettiBurst({ trigger }: { trigger: number }) {
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed - 3.6,
         size: 4 + Math.random() * 4.5,
-        color: COLORS[i % COLORS.length] ?? '#F4BF1A',
+        color: COLORS[i % COLORS.length] ?? '#B6F23A',
         rotation: Math.random() * Math.PI * 2,
         vr: (Math.random() - 0.5) * 0.25,
         life: 1,

@@ -1,6 +1,6 @@
 export const en = {
   app: {
-    starting: 'Starting Lemon…',
+    starting: 'Starting Lemon Pairing…',
     minimize: 'Minimize',
     hideToTray: 'Hide to system tray',
     navHome: 'Home',
@@ -20,15 +20,11 @@ export const en = {
   onboarding: {
     stepOf: (step: number, total: number) =>
       `Step ${String(step)} of ${String(total)}`,
-    welcomeTitle: 'Welcome to Lemon',
+    welcomeLead: 'Welcome to',
     welcomeBody:
-      'Lemon helps test your Roblox games straight inside Studio — no port forwarding or setup needed.',
+      'Connect your Studio to Lemon. He plays your Roblox games and tells you what he finds.',
     nameLabel: 'What should Lemon call you?',
     namePlaceholder: 'e.g. Petri or Ana',
-    nameHint:
-      'Up to 24 characters. Letters, numbers, spaces, hyphens, or dots.',
-    detectedSystem: (osName: string) => `Detected ${osName}`,
-    appearsAs: 'Your computer will appear as',
     continueBtn: 'Continue',
     howTitle: 'How pairing works',
     howSubtitle: 'Whenever you want Lemon in a new Discord or Telegram chat:',
@@ -50,26 +46,33 @@ export const en = {
   home: {
     hero: {
       notConnectedBadge: 'Not connected',
-      notConnectedTitle: 'Connect to Lemon',
+      notConnectedTitle: 'Not paired',
       notConnectedBody:
         'Pair a Discord or Telegram chat so Lemon can playtest with you.',
       pausedBadge: 'Paused',
-      pausedTitle: 'Sharing is paused',
+      pausedTitle: 'Paused',
       pausedBody: 'Resume a chat below whenever you want Lemon back.',
       readyBadge: (count: number) =>
         count === 1
           ? 'Ready · 1 chat live'
           : `Ready · ${String(count)} chats live`,
-      readyTitle: 'Ready to playtest',
+      readyTitle: 'Ready',
       readyBody: 'Roblox Studio is open and Lemon can test your game.',
       waitingStudioBadge: 'Waiting for Studio',
-      waitingStudioTitle: 'Open Roblox Studio',
+      waitingStudioTitle: 'Open Studio',
       waitingStudioBody:
-        'Lemon connects automatically as soon as you open a place in Studio.',
+        'Open a place in Roblox Studio. Lemon Pairing connects on its own.',
       connectingBadge: 'Connecting',
-      connectingTitle: 'Reaching Lemon…',
+      connectingTitle: 'Linking',
       connectingBody: 'Studio is open. Reconnecting your paired chats now.',
     },
+    studioLabel: 'Studio',
+    stats: {
+      chats: 'Chats',
+      live: 'Live',
+      lastUse: 'Last use',
+    },
+    weekRuler: 'Last use over the past 7 days',
     pairCtaTitle: 'Pair a chat',
     pairCtaHint: 'Send /pair in Discord or Telegram to get a code',
     howToStart: 'How to get started',
@@ -144,6 +147,8 @@ export const en = {
     languageAuto: 'System',
     languageEn: 'English',
     languagePt: 'Português',
+    soundsTitle: 'Interface sounds',
+    soundsHint: 'Soft audio feedback when clicking',
     startAtLogin: 'Start at login',
     startAtLoginHint: 'Run quietly in the tray when you turn on your PC',
     appUpdates: 'App updates',
@@ -163,9 +168,10 @@ export const en = {
     restartHint: 'Cleanly close and reopen Lemon Pairing',
     restartBtn: 'Restart',
     capabilitiesTitle: 'What Lemon can do',
-    capabilitiesActive: (count: number) =>
-      `${String(count)} of 9 playtest actions active right now`,
-    capabilitiesDefault: '9 playtest actions allowed · Publishing blocked',
+    capabilitiesActive: (count: number, total: number) =>
+      `${String(count)} of ${String(total)} playtest actions ready now`,
+    capabilitiesDefault: (total: number) =>
+      `${String(total)} playtest actions allowed · Publishing blocked`,
     capabilitiesSafety:
       'Publishing places, uploading assets, and deleting objects are always blocked.',
     capabilitiesReadyTip: 'Ready in Studio',

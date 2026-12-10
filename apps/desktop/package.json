@@ -13,6 +13,7 @@
     "@tauri-apps/plugin-autostart": "^2.3.0",
     "@tauri-apps/plugin-updater": "^2.7.0",
     "lucide-react": "^0.511.0",
+    "motion": "^15.0.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
