@@ -64,6 +64,9 @@ function registerCompanion(
     threadId: ws.data.companion.threadId,
     userId: ws.data.companion.userId,
     platform: hello.platform,
+    ...(hello.companionVersion === undefined
+      ? {}
+      : { companionVersion: hello.companionVersion }),
     tools: hello.studio.tools,
     connectedAt: Date.now(),
     send: (frame) => {

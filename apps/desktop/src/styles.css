@@ -1,0 +1,391 @@
+@import 'tailwindcss';
+
+/* Fonts are bundled because the CSP only allows fonts from the app itself. */
+@font-face {
+  font-family: 'Doto';
+  src: url('./assets/fonts/doto.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Geist';
+  src: url('./assets/fonts/geist.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./assets/fonts/geist-mono.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+/* Black, square and quiet; green only marks what is live or clickable. */
+@theme {
+  --color-app: #050505;
+  --color-tile: #0d0d0d;
+  --color-tile-2: #1a1a1a;
+  --color-line: #161616;
+  --color-line-hard: #222222;
+  --color-ink: #f4f4f2;
+  --color-ink-2: #9a9a96;
+  --color-ink-3: #5a5a57;
+  --color-accent: #b6f23a;
+  --color-accent-hover: #c6f760;
+  --color-accent-ink: #0d1406;
+  --color-accent-shadow: #1f3a07;
+  --color-wait: #f5d90a;
+  --color-err: #ff6a4d;
+
+  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --font-dots: 'Doto', 'Geist Mono', monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --lemon-path: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M8 55C11 53 13 51 15 48C21 32 36 25 50 25C64 25 79 32 85 48C87 51 89 53 92 55C89 57 87 59 85 62C79 78 64 85 50 85C36 85 21 78 15 62C13 59 11 57 8 55Z' transform='rotate(-24 50 55)'/%3E%3C/svg%3E");
+  --leaf-path: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M8 82C14 42 46 14 96 10C92 52 62 84 8 82Z'/%3E%3C/svg%3E");
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+input,
+textarea,
+.select-text {
+  user-select: text;
+}
+
+code {
+  font-family: var(--font-mono);
+}
+
+@layer components {
+  /* Dot-matrix display type */
+  .dots {
+    font-family: var(--font-dots);
+    font-weight: 900;
+    font-variation-settings: 'ROND' 100;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+
+  /* Small uppercase mono label, optionally led by a boxed index */
+  .label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-ink-2);
+  }
+  .label-index {
+    display: inline-block;
+    margin-right: 8px;
+    padding: 2px 4px;
+    background: var(--color-tile-2);
+    color: var(--color-ink);
+  }
+
+  .tile {
+    background: var(--color-tile);
+    border: 1px solid var(--color-line);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 7px;
+    border: 1px solid var(--color-line-hard);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--color-ink-2);
+  }
+
+  /* Green primary action with a hard offset shadow */
+  .btn-primary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    box-shadow: 4px 4px 0 var(--color-accent-shadow);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    transition:
+      background-color 120ms,
+      transform 120ms,
+      box-shadow 120ms;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+  .btn-primary:active:not(:disabled) {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0 var(--color-accent-shadow);
+  }
+  .btn-primary:disabled {
+    cursor: not-allowed;
+    border-color: var(--color-line-hard);
+    background: var(--color-tile-2);
+    color: var(--color-ink-3);
+    box-shadow: none;
+  }
+
+  /* Small outlined mono button */
+  .btn-ghost {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-line-hard);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-ink);
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--color-tile-2);
+  }
+  .btn-ghost:disabled {
+    opacity: 0.45;
+  }
+
+  .btn-icon {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    place-items: center;
+    border: 1px solid var(--color-line-hard);
+    color: var(--color-ink-2);
+    transition:
+      background-color 120ms,
+      color 120ms;
+  }
+  .btn-icon:hover:not(:disabled) {
+    background: var(--color-tile-2);
+    color: var(--color-ink);
+  }
+  .btn-icon:disabled {
+    opacity: 0.45;
+  }
+
+  .field {
+    width: 100%;
+    border: 1px solid var(--color-line-hard);
+    background: #000;
+    color: var(--color-ink);
+    transition: border-color 120ms;
+  }
+  .field::placeholder {
+    color: var(--color-ink-3);
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-accent);
+  }
+  .field[aria-invalid='true'] {
+    border-color: var(--color-err);
+    box-shadow: 4px 4px 0 #3a120a;
+  }
+
+  .switch {
+    position: relative;
+    width: 34px;
+    height: 18px;
+    flex-shrink: 0;
+    border: 1px solid var(--color-line-hard);
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    background: var(--color-ink-3);
+    transition:
+      transform 140ms,
+      background-color 140ms;
+  }
+  .switch[aria-checked='true'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+  }
+  .switch[aria-checked='true']::after {
+    transform: translateX(16px);
+    background: var(--color-accent-ink);
+  }
+
+  .led {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    background: var(--color-ink-3);
+  }
+  .led-live {
+    background: var(--color-accent);
+  }
+  .led-wait {
+    background: var(--color-wait);
+  }
+  .led-error {
+    background: var(--color-err);
+  }
+
+  /* Dotted lemon: a dot grid clipped to a lemon and a leaf */
+  .dot-lemon {
+    position: relative;
+    flex-shrink: 0;
+    --dot: 4.4px;
+    --dot-r: 1.25px;
+  }
+  .dot-lemon > i {
+    position: absolute;
+    -webkit-mask:
+      radial-gradient(
+          circle,
+          #000 var(--dot-r),
+          transparent calc(var(--dot-r) + 0.3px)
+        )
+        0 0 / var(--dot) var(--dot),
+      var(--mask) center / contain no-repeat;
+    mask:
+      radial-gradient(
+          circle,
+          #000 var(--dot-r),
+          transparent calc(var(--dot-r) + 0.3px)
+        )
+        0 0 / var(--dot) var(--dot),
+      var(--mask) center / contain no-repeat;
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+  .dot-lemon > .fruit {
+    --mask: var(--lemon-path);
+    inset: 7% 5% 5% 5%;
+    background: linear-gradient(140deg, #f6ff8a 0%, #e4f22a 45%, #9cc61c 100%);
+  }
+  .dot-lemon > .leaf {
+    --mask: var(--leaf-path);
+    top: 5%;
+    right: -1%;
+    width: 33%;
+    height: 29%;
+    background: linear-gradient(140deg, #9be25a, #3f8a2a);
+  }
+  .dot-lemon.dim {
+    opacity: 0.4;
+    filter: grayscale(0.7);
+  }
+
+  /* Onboarding progress: one dotted segment per step, longer once reached */
+  .dot-progress {
+    height: 4px;
+    width: 30px;
+    background: radial-gradient(circle, #2a2a2a 1.6px, transparent 1.9px) 0 0 /
+      6px 4px;
+  }
+  .dot-progress.done {
+    width: 46px;
+    background-image: radial-gradient(
+      circle,
+      var(--color-accent) 1.6px,
+      transparent 1.9px
+    );
+  }
+
+  /* Dotted background that fades out toward the edges */
+  .dot-field {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+        rgba(255, 255, 255, 0.08) 1px,
+        transparent 1.2px
+      )
+      0 0 / 12px 12px;
+    -webkit-mask: radial-gradient(
+      70% 42% at 50% 60%,
+      #000 25%,
+      transparent 100%
+    );
+    mask: radial-gradient(70% 42% at 50% 60%, #000 25%, transparent 100%);
+  }
+
+  /* Ruler that marks the last week of use, now on the right */
+  .ticks {
+    position: relative;
+    height: 6px;
+    background: repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.22) 0 1px,
+      transparent 1px 7px
+    );
+  }
+  .ticks > i {
+    position: absolute;
+    top: 1px;
+    width: 9px;
+    height: 4px;
+    background: var(--color-accent);
+  }
+  .ticks > i.stale {
+    background: var(--color-wait);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-hard);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-ink-3);
+}

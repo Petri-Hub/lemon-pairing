@@ -12,6 +12,7 @@ export interface RegisteredCompanion extends ConnectionSink {
   readonly threadId: string;
   readonly userId: string;
   readonly platform: string;
+  readonly companionVersion?: string;
   readonly tools: readonly StudioTool[];
   readonly connectedAt: number;
 }

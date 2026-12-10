@@ -35,6 +35,7 @@ export const companionFrameSchema = z.discriminatedUnion('type', [
     companionId: z.string().min(8).max(64),
     label: z.string().min(1).max(80),
     platform: z.string().min(1).max(40),
+    companionVersion: z.string().min(1).max(32).optional(),
     studio: z.object({
       connected: z.boolean(),
       tools: z.array(studioToolSchema).max(512),

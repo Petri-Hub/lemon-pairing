@@ -19,7 +19,8 @@ Discord thread with one or more Studios.
 
 ```text
 apps/relay        MCP server for Hermes + WebSocket for companions
-apps/companion    local page, token, Studio MCP pipe, binary builds
+apps/companion    headless CLI companion (Bun), loopback page, Studio MCP pipe
+apps/desktop      Tauri 2 desktop companion (Rust + React/Vite/Tailwind), tray, autostart, signed updates
 apps/plugin       Hermes plugin (Python); never imported by TypeScript
 libs/protocol     the only package both sides import
 tools/fake-studio-mcp   test stand-in, no Roblox needed
@@ -27,7 +28,8 @@ tools/fake-studio-mcp   test stand-in, no Roblox needed
 
 - `protocol` imports nothing from `apps/`. If a frame or policy value is needed
   on both sides, it belongs there.
-- `companion` must not import `relay`, even relatively (enforced by ESLint).
+- `companion` and `desktop` must not import `relay`, even relatively (enforced by ESLint).
+- `desktop` keeps its Rust runtime in `apps/desktop/src-tauri/` and its UI in `apps/desktop/src/`. Every threat defense mirrored in Rust (`policy.rs`, `protocol.rs`, `loopback.rs`, `studio_mcp.rs`) must keep its `T#` unit tests in sync with `libs/protocol`.
 - `plugin` is Python because Hermes plugins are Python. It calls the relay over
   HTTP; it does not use the TypeScript packages.
 - The companion spawns the user's Studio MCP command. Never replace it with a
