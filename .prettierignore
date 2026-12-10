@@ -12,6 +12,11 @@ coverage
 # Python environment, written by uv.
 apps/plugin/.venv
 
+# Rust build artifacts and Cargo lockfile.
+apps/desktop/src-tauri/target
+apps/desktop/src-tauri/gen
+Cargo.lock
+
 # Diagrams are exported from Excalidraw, not written by hand.
 *.svg
 

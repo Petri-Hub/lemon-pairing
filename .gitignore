@@ -1,6 +1,8 @@
 # Build output.
 dist
 tmp
+apps/desktop/src-tauri/target
+apps/desktop/src-tauri/gen
 out-tsc
 coverage
 

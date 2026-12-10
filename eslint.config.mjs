@@ -12,19 +12,21 @@ export default tseslint.config(
       '**/coverage/**',
       'apps/plugin/**',
       'apps/relay/dist/**',
+      'apps/desktop/src-tauri/**',
+      'apps/desktop/vite.config.ts',
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
   {
-    files: ['**/*.ts'],
+    files: ['**/*.ts', '**/*.tsx'],
     languageOptions: {
       parserOptions: {
         projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
-      globals: { ...globals.node, ...globals.bun },
+      globals: { ...globals.node, ...globals.bun, ...globals.browser },
     },
     rules: {
       '@typescript-eslint/consistent-type-imports': [
