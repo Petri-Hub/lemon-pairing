@@ -23,19 +23,19 @@ Install the companion on the computer where you open Roblox Studio, then send `/
 
 <table>
   <tr>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/windows11/windows11-original.svg" width="56" height="56" alt="Windows" /><br>
       <strong>Windows 10 or 11</strong><br><br>
       <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_windows_x64-setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-B6F23A?style=for-the-badge&labelColor=0D1406" /></a><br>
       <sub>If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>.</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linux/linux-original.svg" width="56" height="56" alt="Linux" /><br>
       <strong>Linux</strong><br><br>
       <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_linux_amd64.AppImage"><img alt="Download the AppImage" src="https://img.shields.io/badge/Download_AppImage-B6F23A?style=for-the-badge&labelColor=0D1406" /></a><br>
       <sub>On Ubuntu or Debian, the <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_linux_amd64.deb"><code>.deb</code> package</a> installs it system-wide.</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <img src="https://cdn.simpleicons.org/apple/A2AAAD" width="56" height="56" alt="macOS" /><br>
       <strong>macOS</strong><br><br>
       <img alt="Not available" src="https://img.shields.io/badge/Not_available-D73A49?style=for-the-badge&labelColor=0D1406" /><br>
