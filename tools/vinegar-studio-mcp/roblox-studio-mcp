@@ -1,0 +1,31 @@
+#!/bin/sh
+# Starts Roblox Studio's built-in MCP server (stdio) on Linux, where Studio runs
+# through the Vinegar Flatpak. Lemon Pairing looks for this file at
+# ~/.local/bin/roblox-studio-mcp; any other MCP client can run it the same way.
+#
+# StudioMCP.exe has to run inside the sandbox of the running Studio: a second
+# sandbox has its own /tmp, so it would start a second wineserver on the same
+# prefix and never reach Studio.
+set -eu
+
+# The Lemon Pairing AppImage passes its bundled libraries down to this script,
+# and the system's flatpak fails to load with them.
+unset LD_LIBRARY_PATH
+
+data="$HOME/.var/app/org.vinegarhq.Vinegar/data/vinegar"
+
+instance=$(flatpak ps --columns=instance,application |
+  awk '$2 == "org.vinegarhq.Vinegar" { print $1; exit }')
+if [ -z "$instance" ]; then
+  echo 'roblox-studio-mcp: open Roblox Studio in Vinegar first' >&2
+  exit 1
+fi
+
+# Studio updates change the version directory, so look it up on every start.
+exe=$(ls -t "$data"/versions/*/StudioMCP.exe | head -n 1)
+
+# The WINE* variables unset here are private to the Studio process and break a new one.
+exec flatpak enter "$instance" env \
+  -u WINESERVERSOCKET -u WINELOADERNOEXEC -u WINEPRELOADRESERVE \
+  WINEPREFIX="$data/prefixes/studio" WINEDEBUG=-all \
+  "$data/kombucha/bin/wine" "$exe" "$@"
