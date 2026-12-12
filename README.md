@@ -33,7 +33,7 @@ Install the companion on the computer where you open Roblox Studio, then send `/
       <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linux/linux-original.svg" width="56" height="56" alt="Linux" /><br>
       <strong>Linux</strong><br><br>
       <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_linux_amd64.AppImage"><img alt="Download the AppImage" src="https://img.shields.io/badge/Download_AppImage-B6F23A?style=for-the-badge&labelColor=0D1406" /></a><br>
-      <sub>On Ubuntu or Debian, the <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_linux_amd64.deb"><code>.deb</code> package</a> installs it system-wide.</sub>
+      <sub>On Ubuntu or Debian, the <a href="https://github.com/Petri-Hub/lemon-pairing/releases/latest/download/Lemon-Pairing_linux_amd64.deb"><code>.deb</code> package</a> installs it system-wide. Studio runs through Vinegar, which needs <a href="#linux-with-vinegar">one more step</a>.</sub>
     </td>
     <td align="center" valign="top" width="33%">
       <img src="https://cdn.simpleicons.org/apple/A2AAAD" width="56" height="56" alt="macOS" /><br>
@@ -45,6 +45,24 @@ Install the companion on the computer where you open Roblox Studio, then send `/
 </table>
 
 The app updates itself after that. Every version is on the [releases page](https://github.com/Petri-Hub/lemon-pairing/releases).
+
+### Linux with Vinegar
+
+Roblox Studio has no Linux build, so on Linux it runs through [Vinegar](https://vinegarhq.org/), and its MCP server runs inside Vinegar's sandbox. The app can't start it there by itself, so it looks for a small script at `~/.local/bin/roblox-studio-mcp` that does.
+
+1. Install Vinegar from [Flathub](https://flathub.org/apps/org.vinegarhq.Vinegar) and open Studio through it once.
+2. In Studio, open **Assistant**, click **…** > **Manage MCP Servers** and turn on **Enable Studio as MCP server**.
+3. Copy the script and make it executable:
+
+   ```sh
+   mkdir -p ~/.local/bin
+   curl -fsSL https://raw.githubusercontent.com/Petri-Hub/lemon-pairing/main/tools/vinegar-studio-mcp/roblox-studio-mcp -o ~/.local/bin/roblox-studio-mcp
+   chmod +x ~/.local/bin/roblox-studio-mcp
+   ```
+
+4. With Studio open, click **Refresh** in the app's settings. The home screen stops asking you to open Studio.
+
+The script reads Vinegar's own folders, so a Vinegar update that moves them breaks it. It has been tested with Vinegar 1.9 on Ubuntu 25.10. Other MCP clients, such as Claude Code, can run the same script.
 
 ## How it works
 
@@ -420,7 +438,8 @@ Bun does three jobs here and Node none of them: it serves the relay, it compiles
 │   └── protocol/                 # frames, pairing codes, JSON-RPC, tool policy
 │
 ├── tools/
-│   └── fake-studio-mcp/          # stdio Studio stand-in for tests and CI
+│   ├── fake-studio-mcp/          # stdio Studio stand-in for tests and CI
+│   └── vinegar-studio-mcp/       # starts Studio's MCP server inside Vinegar on Linux
 │
 ├── assets/
 │   ├── how-it-works.excalidraw   # editable source of the diagram above
