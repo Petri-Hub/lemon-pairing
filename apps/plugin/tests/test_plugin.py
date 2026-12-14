@@ -23,9 +23,8 @@ def test_link_keeps_the_code_out_of_the_query_string() -> None:
 def test_reply_shows_the_code_download_link_and_expiry() -> None:
     reply = build_reply("ABCD-EFGH")
 
-    assert "`ABCD-EFGH`" in reply
-    assert DOWNLOAD_URL in reply
-    assert "127.0.0.1:2938/#ABCDEFGH" in reply
+    assert "# [ABCD-EFGH](http://127.0.0.1:2938/#ABCDEFGH)\n" in reply
+    assert f"({DOWNLOAD_URL})" in reply
     assert "5 minutos" in reply
 
 
