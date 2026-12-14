@@ -3,6 +3,7 @@ version: 0.1.0
 description: Pair this thread with a remote Roblox Studio.
 provides_hooks:
   - pre_tool_call
+  - post_gateway_admission
 requires_env:
   - name: LEMON_PAIRING_RELAY_URL
     description: 'Internal URL of the lemon-pairing relay (e.g. http://lemon-pairing:8080)'

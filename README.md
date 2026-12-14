@@ -19,7 +19,7 @@
 
 ## Download
 
-Install the companion on the computer where you open Roblox Studio, then send `/pair` to Lemon in Discord or Telegram.
+Install the companion on the computer where you open Roblox Studio, then send `/pair` or `$pair` to Lemon in Discord or Telegram.
 
 <table>
   <tr>
@@ -70,7 +70,7 @@ The script reads Vinegar's own folders, so a Vinegar update that moves them brea
   <img src="assets/how-it-works.svg" alt="A Discord thread sends /pair to Lemon, whose Hermes plugin asks the relay for a one-time code. The person approves the code on the companion page at 127.0.0.1:2938, the companion connects to the relay with a signed token, and speaks to Roblox Studio over the Studio MCP on stdio." />
 </p>
 
-1. Someone in the thread sends `/pair`. The plugin asks the relay for a one-time code bound to that thread and user, and replies with `http://127.0.0.1:2938/#CODE`.
+1. Someone in the thread sends `/pair` or `$pair`. The plugin asks the relay for a one-time code bound to that thread and user, and replies with `http://127.0.0.1:2938/#CODE`.
 2. The page is served by the companion on loopback. The person pastes the code and presses Allow.
 3. The companion claims the code over HTTPS, receives a token signed by the relay, stores it with owner-only permissions, and connects over WebSocket.
 4. Lemon sees the Studio through the relay's MCP endpoint, scoped to the thread that paired it.
@@ -371,7 +371,7 @@ Everything here is built to recover without a person restarting anything.
 | `apps/relay`            | MCP for Lemon, the WebSocket for companions, one-time pairing codes and signed tokens                    |
 | `apps/desktop`          | Tauri 2 desktop companion (Windows + Linux): tray resident mode, multi-thread UI, autostart, auto-update |
 | `apps/companion`        | Headless CLI companion (Bun): loopback pairing page, token storage, and the pipe to the Studio MCP       |
-| `apps/plugin`           | Hermes `/pair` command and the `_bridge` stamp on every tool call                                        |
+| `apps/plugin`           | Hermes `/pair` and `$pair` handlers and the `_bridge` stamp on every tool call                           |
 | `libs/protocol`         | Frames, pairing codes, JSON-RPC, and the tool allow/deny policy                                          |
 | `tools/fake-studio-mcp` | A stdio stand-in used by the tests and CI, so nothing needs Roblox to run                                |
 
@@ -549,7 +549,7 @@ Three numbers are worth memorizing while reviewing: 4 MiB per frame, 8 KiB per r
 - ✅ Skeleton: Nx workspace, protocol library and module boundaries.
 - ✅ Relay with the MCP surface, pairing codes, signed tokens and the WebSocket.
 - ✅ Companion with the loopback page, the claim flow, `0600` token storage and the Studio MCP pipe.
-- ✅ Hermes plugin with `/pair` and the `_bridge` stamp.
+- ✅ Hermes plugin with `/pair`, `$pair`, and the `_bridge` stamp.
 - ✅ Fake Studio MCP, so the tests and CI run without Roblox.
 - ✅ Format, lint, typecheck, tests and builds in GitHub Actions, affected by change.
 - ✅ Relay image published to GHCR on every merge.

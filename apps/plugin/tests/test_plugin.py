@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import urllib.request
 from types import SimpleNamespace
 from unittest import mock
 
+import pytest
+
 from lemon_pairing import (
     DOWNLOAD_URL,
+    MISSING_CHAT_REPLY,
     build_link,
     build_reply,
     pair_command,
+    pair_message,
     register,
     request_code,
     stamp,
@@ -164,11 +169,101 @@ def test_pair_command_refuses_outside_a_chat_session(monkeypatch) -> None:
     assert "Discord" in reply
 
 
-def test_register_wires_pair_command_and_pre_tool_call_hook() -> None:
+@pytest.mark.parametrize("text", ["$pair", "  $PAIR  ", "$pair conecta meu studio"])
+def test_pair_message_handles_dollar_pair_with_source_dict(text: str) -> None:
+    source = {"thread_id": "thread-42", "chat_id": "channel-1", "user_id": "user-9"}
+
+    with mock.patch("lemon_pairing.request_code", return_value="ABCD-EFGH") as req:
+        result = asyncio.run(
+            pair_message(
+                text=text,
+                source=source,
+                session_key="agent:lemon:discord:thread:thread-42",
+                platform="discord",
+                message_id="msg-1",
+            )
+        )
+
+    req.assert_called_once_with("thread-42", "user-9")
+    assert result is not None
+    assert result["action"] == "handled"
+    assert "http://127.0.0.1:2938/#ABCDEFGH" in result["reply"]
+
+
+def test_pair_message_falls_back_to_chat_id_when_not_in_a_thread() -> None:
+    source = {"thread_id": None, "chat_id": "channel-5", "user_id": "user-9"}
+
+    with mock.patch("lemon_pairing.request_code", return_value="WXYZ-2345") as req:
+        result = asyncio.run(pair_message(text="$pair", source=source))
+
+    req.assert_called_once_with("channel-5", "user-9")
+    assert result is not None
+    assert result["action"] == "handled"
+    assert "http://127.0.0.1:2938/#WXYZ2345" in result["reply"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "   ",
+        "/pair",
+        "$pairing",
+        "$pairs",
+        "$plan faz um jogo",
+        "$100",
+        "como funciona o $pair?",
+        None,
+    ],
+)
+def test_pair_message_ignores_non_dollar_pair_messages(text: str | None) -> None:
+    source = {"thread_id": "thread-42", "chat_id": "thread-42", "user_id": "user-9"}
+
+    with mock.patch("lemon_pairing.request_code") as req:
+        result = asyncio.run(pair_message(text=text, source=source))  # type: ignore[arg-type]
+
+    assert result is None
+    req.assert_not_called()
+
+
+def test_pair_message_refuses_outside_a_chat_session(monkeypatch) -> None:
+    for var in (
+        "HERMES_SESSION_THREAD_ID",
+        "HERMES_SESSION_CHAT_ID",
+        "HERMES_SESSION_ACTOR_ID",
+        "HERMES_SESSION_USER_ID",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    with mock.patch("lemon_pairing.request_code") as req:
+        result = asyncio.run(pair_message(text="$pair", source={}))
+
+    req.assert_not_called()
+    assert result == {"action": "handled", "reply": MISSING_CHAT_REPLY}
+
+
+def test_pair_message_consumes_relay_errors_without_falling_through() -> None:
+    source = {"thread_id": "thread-42", "chat_id": "thread-42", "user_id": "user-9"}
+
+    with mock.patch(
+        "lemon_pairing.request_code",
+        side_effect=RuntimeError("could not reach the relay"),
+    ):
+        result = asyncio.run(pair_message(text="$pair", source=source))
+
+    assert result is not None
+    assert result["action"] == "handled"
+    assert "could not reach the relay" in result["reply"]
+
+
+def test_register_wires_pair_command_and_hooks() -> None:
     ctx = mock.MagicMock()
 
     register(ctx)
 
     ctx.register_command.assert_called_once()
     assert ctx.register_command.call_args.args[:2] == ("pair", pair_command)
-    ctx.register_hook.assert_called_once_with("pre_tool_call", stamp)
+    assert ctx.register_hook.call_args_list == [
+        mock.call("pre_tool_call", stamp),
+        mock.call("post_gateway_admission", pair_message),
+    ]

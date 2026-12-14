@@ -8,6 +8,7 @@ relay can refuse a call that has no stamp (threat T7).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import urllib.error
@@ -19,6 +20,9 @@ from typing import Any
 PAGE_PORT = 2938
 STUDIO_TOOL_PREFIX = "mcp__studio__"
 DOWNLOAD_URL = "https://github.com/Petri-Hub/lemon-pairing/releases/latest"
+MISSING_CHAT_REPLY = (
+    "Use /pair ou $pair em um chat do Discord ou do Telegram para eu saber onde conectar o Studio."
+)
 
 
 def build_link(code: str) -> str:
@@ -149,26 +153,69 @@ def stamp(
     return {"action": "modify", "args": {**(args or {}), "_bridge": context}}
 
 
-def pair_command(_raw_args: str = "", *, source: Any = None, **_context: Any) -> str:
+def _source_field(source: Any, name: str) -> Any:
+    if isinstance(source, dict):
+        return source.get(name)
+    return getattr(source, name, None)
+
+
+def _pair_target(source: Any) -> tuple[str, str] | None:
     thread_id = (
-        getattr(source, "thread_id", None)
-        or getattr(source, "chat_id", None)
+        _source_field(source, "thread_id")
+        or _source_field(source, "chat_id")
         or _session_env("HERMES_SESSION_THREAD_ID")
         or _session_env("HERMES_SESSION_CHAT_ID")
     )
     user_id = (
-        getattr(source, "user_id", None)
+        _source_field(source, "user_id")
         or _session_env("HERMES_SESSION_ACTOR_ID")
         or _session_env("HERMES_SESSION_USER_ID")
     )
     if not thread_id or not user_id:
-        return (
-            "Use /pair em um chat do Discord ou do Telegram para eu saber onde conectar o Studio."
-        )
+        return None
+    return str(thread_id), str(user_id)
 
-    return build_reply(request_code(str(thread_id), str(user_id)))
+
+def _is_dollar_pair(text: Any) -> bool:
+    if not isinstance(text, str):
+        return False
+    parts = text.strip().split(None, 1)
+    return bool(parts) and parts[0].lower() == "$pair"
+
+
+def pair_command(_raw_args: str = "", *, source: Any = None, **_context: Any) -> str:
+    target = _pair_target(source)
+    if target is None:
+        return MISSING_CHAT_REPLY
+
+    return build_reply(request_code(*target))
+
+
+async def pair_message(
+    text: str = "",
+    *,
+    source: Any = None,
+    **_context: Any,
+) -> dict[str, str] | None:
+    """Consume ``$pair`` messages after Hermes auth, without invoking the LLM."""
+    if not _is_dollar_pair(text):
+        return None
+
+    target = _pair_target(source)
+    if target is None:
+        return {"action": "handled", "reply": MISSING_CHAT_REPLY}
+
+    try:
+        code = await asyncio.to_thread(request_code, *target)
+    except RuntimeError as error:
+        return {
+            "action": "handled",
+            "reply": f"Não consegui gerar o código de pareamento agora ({error}).",
+        }
+    return {"action": "handled", "reply": build_reply(code)}
 
 
 def register(ctx: Any) -> None:
     ctx.register_command("pair", pair_command, description="Pair this thread with a Roblox Studio")
     ctx.register_hook("pre_tool_call", stamp)
+    ctx.register_hook("post_gateway_admission", pair_message)
