@@ -27,14 +27,20 @@ def build_link(code: str) -> str:
 
 
 def build_reply(code: str, expires_minutes: int = 5) -> str:
-    """The group speaks Portuguese, so the reply does too."""
+    """The group speaks Portuguese, so the reply does too.
+
+    The code is a heading and a link to the companion's page, so it stands out
+    in the chat and one click on the computer running the app fills it in.
+    """
     minutes = "1 minuto" if expires_minutes == 1 else f"{expires_minutes} minutos"
     return (
-        "Para conectar este chat ao Roblox Studio, use o computador onde o Studio está aberto:\n\n"
-        f"1. Instale o Lemon Pairing, se ainda não tiver: {DOWNLOAD_URL}\n"
-        f"2. No app, clique em Conectar um chat e cole o código `{code}`\n\n"
-        f"Com o app aberto, este link já preenche o código: {build_link(code)}\n\n"
-        f"O código funciona uma vez e expira em {minutes}."
+        f"# [{code}]({build_link(code)})\n"
+        "Este é o código para conectar este chat ao Roblox Studio. "
+        "Use o computador onde o Studio está aberto.\n\n"
+        f"1. Instale o [Lemon Pairing]({DOWNLOAD_URL}), se ainda não tiver.\n"
+        "2. Com o app aberto, **clique no código acima**: ele já preenche tudo.\n"
+        "3. Se preferir, clique em Conectar um chat no app e cole o código.\n\n"
+        f"-# O código funciona uma vez e expira em {minutes}."
     )
 
 
